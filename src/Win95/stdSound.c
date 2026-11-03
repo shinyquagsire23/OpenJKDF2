@@ -775,6 +775,8 @@ void stdSound_SetPosition(stdSound_buffer_t* pSoundBuf, rdVector3 *pos)
     if (!pSoundBuf || !pos) return;
 
     stdSound_DS3DToAL(pSoundBuf->pos, pos);
+    // BufferPlay needs the world position even when the source is created later.
+    pSoundBuf->bHasPos = 1;
 
     if (!pSoundBuf->source)
         return;
@@ -787,7 +789,6 @@ void stdSound_SetPosition(stdSound_buffer_t* pSoundBuf, rdVector3 *pos)
 
     alSourcei(pSoundBuf->source, AL_SOURCE_RELATIVE, AL_FALSE);
     alSourcefv(pSoundBuf->source, AL_POSITION, pSoundBuf->pos);
-    pSoundBuf->bHasPos = 1;
 }
 
 void stdSound_SetVelocity(stdSound_buffer_t* pSoundBuf, rdVector3 *vel)
@@ -795,6 +796,7 @@ void stdSound_SetVelocity(stdSound_buffer_t* pSoundBuf, rdVector3 *vel)
     if (!pSoundBuf || !vel) return;
 
     stdSound_DS3DToAL(pSoundBuf->vel, vel);
+    pSoundBuf->bHasVel = 1;
 
     if (!pSoundBuf->source)
         return;
@@ -807,7 +809,6 @@ void stdSound_SetVelocity(stdSound_buffer_t* pSoundBuf, rdVector3 *vel)
 
     alSourcei(pSoundBuf->source, AL_SOURCE_RELATIVE, AL_FALSE);
     alSourcefv(pSoundBuf->source, AL_VELOCITY, pSoundBuf->vel); // FLEXTODO
-    pSoundBuf->bHasVel = 1;
 }
 
 int stdSound_IsPlaying(stdSound_buffer_t* pSoundBuf, rdVector3 *pos)
