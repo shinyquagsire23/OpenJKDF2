@@ -361,15 +361,23 @@ void jkGuiTitle_ShowLoading(char *a1, char16_t *a2)
 
 int jkGuiTitle_bSkipLoadingWait = 0; // Added: autoboot skips the mission-text wait
 
+#ifdef QOL_IMPROVEMENTS
+// Added: headless runs and background captures have nobody to acknowledge the mission briefing dialog.
+static int jkGuiTitle_IsUnattended()
+{
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (stdCapture_IsActive() || Window_bRenderProbe)
+        return 1;
+#endif
+    return Main_bHeadless;
+}
+#endif
+
 void jkGuiTitle_LoadingFinalize()
 {
 #ifdef QOL_IMPROVEMENTS
-    // Added: Automatically skip mission confirmation for headless/capture/cinematic JKLs.
+    // Added: Automatically skip mission confirmation for cinematic JKLs.
     int shouldSkip =
-        Main_bHeadless ||
-#ifdef OPENJKDF2_ENABLE_CAPTURE
-        stdCapture_IsActive() || Window_bRenderProbe ||
-#endif
         jkPlayer_bFastMissionText ||
         sithNet_isMulti ||
         !sithWorld_g_pCurrentWorld ||
@@ -385,7 +393,7 @@ void jkGuiTitle_LoadingFinalize()
 
         while (1)
         {
-            if (shouldSkip) break;
+            if (shouldSkip || jkGuiTitle_IsUnattended()) break;
             int selected = jkGuiRend_DisplayAndReturnClicked(&jkGuiTitle_menuLoad);
 
 #if defined(SDL2_RENDER) || defined(TARGET_RETRO_HOMEBREW)
