@@ -24,6 +24,7 @@
 #include "World/sithSoundClass.h"
 #include "Engine/sithAnimClass.h"
 #include "World/sithModel.h"
+#include "Primitives/rdModel3.h"
 #include "World/sithSprite.h"
 #include "Main/sithMain.h"
 #include "Engine/sithCamera.h"
@@ -1022,6 +1023,7 @@ int sithThing_SetThingModel(SithThing* pThing, rdModel3 *pModel)
     rdThing_NewEntry(v2, pThing);
     rdThing_SetModel3(v2, pModel);
     pThing->renderData.puppet = v4;
+    rdModel3_PreloadMaterials(pModel);
 
     // MOTS added
     if (Main_bMotsCompat)
