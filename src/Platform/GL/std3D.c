@@ -3279,7 +3279,8 @@ void std3D_DrawRenderList()
                 glDrawElements(GL_TRIANGLES, num_tris_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0]));
             }
 
-            std3D_DoTex(tex, &tris[j], GL_tmpTrisAmt-j);
+            if (j == 0 || tex != last_tex)
+                std3D_DoTex(tex, &tris[j], GL_tmpTrisAmt-j);
             
             int changed_flags = (last_flags ^ tris[j].flags);
 
@@ -3506,6 +3507,7 @@ int std3D_ClearZBuffer()
 int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha)
 {
     if (Main_bHeadless) return 1;
+    if (!has_initted) return 0;
     if (!vbuf || !texture) return 1;
     if (texture->texture_loaded) return 1;
 

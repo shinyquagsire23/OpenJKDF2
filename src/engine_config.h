@@ -128,7 +128,15 @@
 #define STD3D_MAX_UI_TRIS (0x100)
 #define STD3D_MAX_UI_VERTICES (0x100)
 #else
+#if defined(NO_JK_MMAP)
+// Added: 0x400 forces frequent mid-model rdCache flushes/qsorts/glBufferData
+// uploads on high-detail 3DOs; standalone builds own the cache arrays so we
+// can hold 8x more faces while staying well under RDCACHE_MAX_VERTICES and
+// GLushort index limits.
+#define RDCACHE_MAX_TRIS (0x2000)
+#else
 #define RDCACHE_MAX_TRIS (0x400)
+#endif
 #define RDCACHE_MAX_VERTICES (0x8000)
 
 #define STD3D_MAX_TEXTURES (4096)

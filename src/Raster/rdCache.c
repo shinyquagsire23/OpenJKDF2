@@ -10,13 +10,14 @@
 #include "World/jkPlayer.h"
 
 #include <math.h>
+#include <stdint.h>
 
 #define RD_PROC_FLAG_SABER_RGB 0x40000000u
 #define RD_TRI_FLAG_SABER_RGB  0x40000
 
 #ifdef RDCACHE_RENDER_LINES
 static int rdCache_totalLines = 0;
-static rdLine rdCache_aHWLines[1024];
+static rdLine rdCache_aHWLines[RDCACHE_MAX_TRIS];
 #endif // RDCACHE_RENDER_LINES
 
 #ifdef JKM_LIGHTING
@@ -1382,6 +1383,119 @@ void rdCache_ResetRenderList()
 #endif
 }
 
+#ifndef RDCACHE_RENDER_NGONS
+static inline int rdCache_TriCmp(const rdTri *a, const rdTri *b)
+{
+    if ( (a->flags & 0x200) != (b->flags & 0x200) )
+        return (a->flags & 0x200) ? 1 : -1;
+
+    rdDDrawSurface *tex_a = a->texture;
+    rdDDrawSurface *tex_b = b->texture;
+
+    if ( tex_a != tex_b )
+    {
+        if ( !tex_a ) return -1;
+        if ( !tex_b ) return 1;
+        int b16_a = (tex_a->is_16bit != 0);
+        int b16_b = (tex_b->is_16bit != 0);
+        if ( b16_a != b16_b )
+            return b16_a - b16_b;
+        return (uintptr_t)tex_a < (uintptr_t)tex_b ? -1 : 1;
+    }
+
+    if ( a->flags != b->flags )
+        return a->flags < b->flags ? -1 : 1;
+    return 0;
+}
+
+#ifndef TARGET_TWL
+// Added: iterative 3-way quicksort for rdCache_aHWNormalTris. Partitioning
+// translucent (flags & 0x200) tris last keeps opaque/cutout geometry writing Z
+// before alpha-blended tris; grouping by (is_16bit, texture, flags) matches
+// std3D_DrawRenderList's batch break, avoids indirect comparator overhead
+// (especially costly under WASM Asyncify), and handles the high duplicate-key
+// ratio (few materials, many tris) in O(N log K).
+static void rdCache_SortNormalTris(rdTri *arr, int n)
+{
+    if ( n <= 1 )
+        return;
+
+    int stackLo[64];
+    int stackHi[64];
+    int sp = 0;
+    int lo = 0;
+    int hi = n - 1;
+
+    for (;;)
+    {
+        while ( hi - lo > 16 )
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if ( rdCache_TriCmp(&arr[mid], &arr[lo]) < 0 ) { rdTri t = arr[lo]; arr[lo] = arr[mid]; arr[mid] = t; }
+            if ( rdCache_TriCmp(&arr[hi], &arr[lo]) < 0 )  { rdTri t = arr[lo]; arr[lo] = arr[hi];  arr[hi] = t; }
+            if ( rdCache_TriCmp(&arr[hi], &arr[mid]) < 0 ) { rdTri t = arr[mid]; arr[mid] = arr[hi]; arr[hi] = t; }
+
+            rdTri pivot = arr[mid];
+            int lt = lo;
+            int i = lo;
+            int gt = hi;
+
+            while ( i <= gt )
+            {
+                int c = rdCache_TriCmp(&arr[i], &pivot);
+                if ( c < 0 )
+                {
+                    rdTri t = arr[lt]; arr[lt] = arr[i]; arr[i] = t;
+                    lt++;
+                    i++;
+                }
+                else if ( c > 0 )
+                {
+                    rdTri t = arr[i]; arr[i] = arr[gt]; arr[gt] = t;
+                    gt--;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+
+            int leftLen = lt - lo;
+            int rightLen = hi - gt;
+            if ( leftLen < rightLen )
+            {
+                if ( rightLen > 1 ) { stackLo[sp] = gt + 1; stackHi[sp] = hi; sp++; }
+                hi = lt - 1;
+            }
+            else
+            {
+                if ( leftLen > 1 ) { stackLo[sp] = lo; stackHi[sp] = lt - 1; sp++; }
+                lo = gt + 1;
+            }
+        }
+
+        for ( int i = lo + 1; i <= hi; i++ )
+        {
+            rdTri key = arr[i];
+            int j = i - 1;
+            while ( j >= lo && rdCache_TriCmp(&arr[j], &key) > 0 )
+            {
+                arr[j + 1] = arr[j];
+                j--;
+            }
+            arr[j + 1] = key;
+        }
+
+        if ( sp == 0 )
+            break;
+        sp--;
+        lo = stackLo[sp];
+        hi = stackHi[sp];
+    }
+}
+#endif
+#endif
+
 void rdCache_DrawRenderList()
 {
     if ( rdCache_totalVerts )
@@ -1400,7 +1514,7 @@ void rdCache_DrawRenderList()
 #ifndef TARGET_TWL
 #ifndef RDCACHE_RENDER_NGONS
         if ( rdroid_curZBufferMethod == RD_ZBUFFER_READ_WRITE )
-            _qsort(rdCache_aHWNormalTris, rdCache_totalNormalTris, sizeof(rdTri), rdCache_TriCompare);
+            rdCache_SortNormalTris(rdCache_aHWNormalTris, rdCache_totalNormalTris);
 #else
         if ( rdroid_curZBufferMethod == RD_ZBUFFER_READ_WRITE )
             _qsort(rdCache_aHWNormalNGons, rdCache_totalNormalNGons, sizeof(rdNGon), rdCache_NGonCompare);
@@ -1438,19 +1552,7 @@ void rdCache_DrawRenderList()
 #ifndef RDCACHE_RENDER_NGONS
 int rdCache_TriCompare(const void* a_, const void* b_)
 {
-    const rdTri* a = (const rdTri*)a_;
-    const rdTri* b = (const rdTri*)b_;
-
-    rdDDrawSurface *tex_b;
-    rdDDrawSurface *tex_a;
-
-    tex_b = b->texture;
-    tex_a = a->texture;
-
-    if ( tex_a->is_16bit == tex_b->is_16bit )
-        return tex_a - tex_b;
-    else
-        return tex_a->is_16bit != 0 ? 1 : -1;
+    return rdCache_TriCmp((const rdTri*)a_, (const rdTri*)b_);
 }
 #else
 int rdCache_NGonCompare(const void* a_, const void* b_)
@@ -1458,16 +1560,29 @@ int rdCache_NGonCompare(const void* a_, const void* b_)
     const rdNGon* a = (const rdNGon*)a_;
     const rdNGon* b = (const rdNGon*)b_;
 
+    if ( (a->flags & 0x200) != (b->flags & 0x200) )
+        return (a->flags & 0x200) ? 1 : -1;
+
     rdDDrawSurface *tex_b;
     rdDDrawSurface *tex_a;
 
     tex_b = b->texture;
     tex_a = a->texture;
 
-    if ( tex_a->is_16bit == tex_b->is_16bit )
-        return tex_a - tex_b;
-    else
-        return tex_a->is_16bit != 0 ? 1 : -1;
+    if ( tex_a != tex_b )
+    {
+        if ( !tex_a ) return -1;
+        if ( !tex_b ) return 1;
+        int b16_a = (tex_a->is_16bit != 0);
+        int b16_b = (tex_b->is_16bit != 0);
+        if ( b16_a != b16_b )
+            return b16_a - b16_b;
+        return (uintptr_t)tex_a < (uintptr_t)tex_b ? -1 : 1;
+    }
+
+    if ( a->flags != b->flags )
+        return a->flags < b->flags ? -1 : 1;
+    return 0;
 }
 #endif
 
