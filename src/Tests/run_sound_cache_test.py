@@ -75,13 +75,13 @@ def main():
         # Keep the full shutdown body and compose the adjacent model-cache cleanup.
         composed = shutdown
         if 'sithModel_FreeWorldModels(' not in composed:
-            anchor = '        SITH_FREE(sithWorld_g_pCurrentWorld);'
+            anchor = '    if ( sithWorld_g_pCurrentWorld )'
             if composed.count(anchor) != 1:
                 raise RuntimeError('Review shutdown fallback boundary')
             composed = composed.replace(anchor,
                 '#ifdef NO_JK_MMAP\n'
-                '        if (sithWorld_g_pCurrentWorld->aModels)\n'
-                '            sithModel_FreeWorldModels(sithWorld_g_pCurrentWorld);\n'
+                '    if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->aModels)\n'
+                '        sithModel_FreeWorldModels(sithWorld_g_pCurrentWorld);\n'
                 '#endif\n' + anchor)
         (stage / 'sound_shutdown.inc').write_text(composed, encoding='utf-8')
         check('composed-shutdown', command + ['-DTEST_COMPOSED_SHUTDOWN'])
