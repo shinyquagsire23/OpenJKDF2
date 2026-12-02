@@ -106,7 +106,8 @@ int sithWorld_Startup()
 
 void sithWorld_Shutdown()
 {
-    if ( sithWorld_g_pCurrentWorld ) {
+    if ( sithWorld_g_pCurrentWorld )
+    {
 #ifdef NO_JK_MMAP
         /* Added: normal close already releases the world. The shutdown fallback must
          * also detach its model pages before the world address can be reused. */
