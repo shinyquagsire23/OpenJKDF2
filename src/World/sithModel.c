@@ -100,8 +100,9 @@ int sithModel_ReadStaticModelsListText(SithWorld *pWorld, int bSkip)
     SITH_ASSERTREL(pWorld != NULL); // Added
     SITH_ASSERTREL(pWorld->aModels == NULL); // Added
     SITH_ASSERTREL(pWorld->numModels == 0); // Added
-    stdConffile_ReadArgs();
-    if ( _memcmp(stdConffile_g_entry.aArgs[0].value, "world", 6u) || _memcmp(stdConffile_g_entry.aArgs[1].value, "models", 7u) )
+    if (!stdConffile_ReadArgs() || stdConffile_g_entry.numArgs < 3
+        || _strcmp(stdConffile_g_entry.aArgs[0].value, "world")
+        || _strcmp(stdConffile_g_entry.aArgs[1].value, "models"))
         return 0;
     // Altered: validate the declaration before creating the world-owned model store.
     char *end;

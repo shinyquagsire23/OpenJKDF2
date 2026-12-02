@@ -36,6 +36,7 @@ static void release(void *ptr) {
 #define SITH_ASSERTREL assert
 #define _memset memset
 #define _memcmp memcmp
+#define _strcmp strcmp
 #define _strlen strlen
 #define _sprintf sprintf
 typedef double flex_t;
@@ -78,10 +79,13 @@ static int rdModel3_LoadEntry(char *path, rdModel3 *model) {
 static void rdModel3_FreeEntryGeometryOnly(rdModel3 *model) { release(model->geometry); model->geometry = NULL; }
 static int stdPlatform_Printf(const char *format, ...) { (void)format; return 0; }
 static void sithWorld_UpdateLoadProgress(double value) { (void)value; }
-static struct { struct { const char *value; } aArgs[3]; } stdConffile_g_entry;
+static struct { unsigned numArgs; struct { const char *value; } aArgs[3]; } stdConffile_g_entry;
 static int stdConffile_linenum, read_row;
 static const char *declared_count;
+static unsigned header_fields = 3;
 static int stdConffile_ReadArgs(void) {
+    if (!read_row && !header_fields) return 0;
+    stdConffile_g_entry.numArgs = read_row ? 1 : header_fields;
     stdConffile_g_entry.aArgs[0].value = read_row++ ? "end" : "world";
     stdConffile_g_entry.aArgs[1].value = "models";
     stdConffile_g_entry.aArgs[2].value = declared_count;
@@ -140,6 +144,13 @@ static void test_failures(void) {
     assert(load(1, 'f'));
     assert(sithModel_GetModelByIndex(0) == first && first->filename == key);
     sithModel_FreeWorldModels(&world); assert(!live_allocations && !sithModel_stores);
+    // The config reader can leave earlier values beyond the current field count.
+    declared_count = "1";
+    for (header_fields = 0; header_fields < 3; ++header_fields) {
+        read_row = 0;
+        assert(!sithModel_ReadStaticModelsListText(&world, 0));
+        assert(!world.aModels && !world.sizeModels);
+    }
     const char *bad[] = {"-1", "32769", "nonsense", "1junk", "99999999999999999999999999999"};
     for (unsigned i = 0; i < sizeof(bad)/sizeof(*bad); ++i) {
         declared_count = bad[i]; read_row = 0;
