@@ -4,6 +4,10 @@
 #include "types.h"
 #include "globals.h"
 
+// Added: 0x8000 tags static sound IDs; keep 0xffff free for the -1 wire sentinel.
+#define SITHSOUND_MAX_RECORDS 32767
+#define SITHSOUND_PAGE_RECORDS 256
+
 #define sithSound_Startup_ADDR (0x004EEE90)
 #define sithSound_Shutdown_ADDR (0x004EEEC0)
 #define sithSound_ReadSoundsListText_ADDR (0x004EEF00)

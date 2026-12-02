@@ -106,14 +106,13 @@ int sithWorld_Startup()
 
 void sithWorld_Shutdown()
 {
-    if ( sithWorld_g_pCurrentWorld ) {
 #ifdef NO_JK_MMAP
-        // Added: release sound pages before the shutdown fallback frees their world.
-        if (sithWorld_g_pCurrentWorld->sounds)
-            sithSound_FreeWorldSounds(sithWorld_g_pCurrentWorld);
+    // Release sound pages while their owning world is still available.
+    if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->sounds)
+        sithSound_FreeWorldSounds(sithWorld_g_pCurrentWorld);
 #endif
+    if ( sithWorld_g_pCurrentWorld )
         SITH_FREE(sithWorld_g_pCurrentWorld);
-    }
     if ( sithWorld_g_pStaticWorld ) {
         //SITH_FREE(sithWorld_g_pStaticWorld); // Added: Actually free everything
         sithWorld_FreeEntry(sithWorld_g_pStaticWorld); // Added: Actually free everything
