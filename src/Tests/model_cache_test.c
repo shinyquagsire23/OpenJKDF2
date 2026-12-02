@@ -76,6 +76,8 @@ static int rdModel3_LoadEntry(char *path, rdModel3 *model) {
     model->geometry = allocate(16);
     return model->geometry != NULL;
 }
+// Material uploads belong to the renderer. This cache fixture owns only geometry.
+void rdModel3_PreloadMaterials(rdModel3 *model) { assert(model && model->geometry); }
 static void rdModel3_FreeEntryGeometryOnly(rdModel3 *model) { release(model->geometry); model->geometry = NULL; }
 static int stdPlatform_Printf(const char *format, ...) { (void)format; return 0; }
 static void sithWorld_UpdateLoadProgress(double value) { (void)value; }
