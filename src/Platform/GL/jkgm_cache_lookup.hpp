@@ -1,9 +1,7 @@
 #ifndef OPENJKDF2_JKGM_CACHE_LOOKUP_HPP
 #define OPENJKDF2_JKGM_CACHE_LOOKUP_HPP
 
-// JkGfxMod keeps the first material that claims a texture signature.  Centralize
-// that policy so metadata loading and the asset-free regression test cannot
-// silently drift to last-wins assignment.
+// Keep the first material that claims a texture signature when loading pack metadata.
 template <typename CacheMap>
 inline bool jkgm_register_signature(
     CacheMap& signature_cache,
