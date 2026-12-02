@@ -23,6 +23,7 @@
 #include "World/sithSurface.h"
 #include "AI/sithAIClass.h"
 #include "General/stdHashtbl.h"
+#include "General/crc32.h"
 #include "General/stdString.h"
 #include "World/sithSector.h"
 #include "World/sithThing.h"
@@ -35,6 +36,17 @@
 #include "jk.h"
 
 static int32_t sithCog_bInitted = 0;
+
+#ifndef STDHASHTABLE_CRC32_KEYS
+// Normal script keys fit in SithCogScript.aName. Keep longer keys alive for
+// the hash table without changing the retail script layout.
+typedef struct sithCogLongKey {
+    struct sithCogLongKey *next;
+    SithCogScript *script;
+    char name[];
+} sithCogLongKey;
+static sithCogLongKey *sithCog_longKeys;
+#endif
 
 // MOTS altered
 int32_t sithCog_Startup()
@@ -395,6 +407,13 @@ void sithCog_Shutdown()
         stdHashtbl_Free(sithCog_g_pHashtable);
         sithCog_g_pHashtable = 0;
     }
+#ifndef STDHASHTABLE_CRC32_KEYS
+    while (sithCog_longKeys) {
+        sithCogLongKey *key = sithCog_longKeys;
+        sithCog_longKeys = key->next;
+        SITH_FREE(key);
+    }
+#endif
     sithCogParse_FreeParseTree();
     sithCog_bInitted = 0;
 
@@ -619,12 +638,8 @@ int sithCog_ReadCogsListText(SithWorld *pWorld, int bSkip)
 sithCog* sithCog_Load(const char *pName)
 {
     uint32_t idx; // eax
-    SithCogSymbolTable *result; // eax
     sithCog *cog; // ebx
-    SithCogScript *v7; // eax
-    SithCogScript *v8; // esi
-    uint32_t v9; // eax
-    char aName[128]; // [esp+10h] [ebp-80h] BYREF
+    SithCogScript *script;
 
     SITH_ASSERTREL(pName != NULL); // Added: from OpenJones3D
 
@@ -638,39 +653,16 @@ sithCog* sithCog_Load(const char *pName)
     {
         cog->idx |= 0x8000;
     }
-    _sprintf(aName, "%s%c%s", "cog", '\\', pName);
-    v7 = (SithCogScript *)stdHashtbl_Find(sithCog_g_pHashtable, pName);
-    if ( v7 )
-    {
-        v8 = v7;
-    }
-    else
-    {
-        v9 = sithWorld_g_pLastLoadedWorld->numCogScripts;
-        if ( v9 < sithWorld_g_pLastLoadedWorld->sizeCogScripts && (v8 = &sithWorld_g_pLastLoadedWorld->aCogScripts[v9], sithCogParse_Load(aName, v8, 0)) )
-        {
-            // The desktop hash table retains its key pointer. Use the script's
-            // owned basename; CRC-key tables consume the input immediately.
-#ifdef STDHASHTABLE_CRC32_KEYS
-            stdHashtbl_Add(sithCog_g_pHashtable, pName, v8);
-#else
-            stdHashtbl_Add(sithCog_g_pHashtable, v8->aName, v8);
-#endif
-            ++sithWorld_g_pLastLoadedWorld->numCogScripts;
-        }
-        else
-        {
-            v8 = 0;
-        }
-    }
-    if ( !v8 )
+    script = sithCog_LoadScript(pName, 0);
+    if (!script)
         return 0;
 #ifdef SITH_DEBUG_STRUCT_NAMES
-    stdString_SafeStrCopy(cog->aName, aName, 32); // v8 -> no v8 for aName
+    _memcpy(cog->aName, "cog\\", 4);
+    stdString_SafeStrCopy(cog->aName + 4, pName, sizeof(cog->aName) - 4);
 #endif
-    cog->pScript = v8;
-    cog->flags = v8->flags;
-    cog->pSymbolTable = sithCogParse_DuplicateSymbolTable(v8->pSymbolTable);
+    cog->pScript = script;
+    cog->flags = script->flags;
+    cog->pSymbolTable = sithCogParse_DuplicateSymbolTable(script->pSymbolTable);
     if ( cog->pSymbolTable )
     {
         sithWorld_g_pLastLoadedWorld->numCogs++;
@@ -1505,7 +1497,16 @@ void sithCog_FreeWorldCogs(SithWorld *pWorld)
 #ifdef STDHASHTABLE_CRC32_KEYS
             stdHashtbl_FreeKeyCrc32(sithCog_g_pHashtable, v4->pathCrc);
 #else
-            stdHashtbl_Remove(sithCog_g_pHashtable, v4->aName);
+            sithCogLongKey **link = &sithCog_longKeys;
+            while (*link && (*link)->script != v4) link = &(*link)->next;
+            if (*link) {
+                sithCogLongKey *key = *link;
+                *link = key->next;
+                stdHashtbl_Remove(sithCog_g_pHashtable, key->name);
+                SITH_FREE(key);
+            } else if (stdHashtbl_Find(sithCog_g_pHashtable, v4->aName) == v4) {
+                stdHashtbl_Remove(sithCog_g_pHashtable, v4->aName);
+            }
 #endif
         }
         SITH_FREE(pWorld->aCogScripts);
@@ -1616,35 +1617,52 @@ int sithCog_ReadCogScriptsListText(SithWorld *pWorld, int bSkip)
 
 SithCogScript* sithCog_LoadScript(const char *pName, int32_t unk)
 {
-    SithCogScript *result; // eax
-    uint32_t v4; // eax
-    SithCogScript *v5; // edi
-    char v6[128]; // [esp+8h] [ebp-80h] BYREF
+    char path[128];
+    SITH_ASSERTREL(pName != NULL);
+    SithCogScript *script = (SithCogScript *)stdHashtbl_Find(sithCog_g_pHashtable, pName);
+    if (script) return script;
 
-    SITH_ASSERTREL(pName != NULL); // Added: from OpenJones3D
+    SithWorld *world = sithWorld_g_pLastLoadedWorld;
+    size_t len = _strlen(pName);
+    if (world->numCogScripts >= world->sizeCogScripts || len > sizeof(path) - sizeof("cog\\")) return NULL;
+    script = &world->aCogScripts[world->numCogScripts];
 
-    _sprintf(v6, "%s%c%s", "cog", '\\', pName);
-    result = (SithCogScript *)stdHashtbl_Find(sithCog_g_pHashtable, pName);
-    if ( !result )
-    {
-        v4 = sithWorld_g_pLastLoadedWorld->numCogScripts;
-        if ( v4 < sithWorld_g_pLastLoadedWorld->sizeCogScripts && (v5 = &sithWorld_g_pLastLoadedWorld->aCogScripts[v4], sithCogParse_Load(v6, v5, unk)) )
-        {
-#ifdef SITH_DEBUG_STRUCT_NAMES
-            // The copies of names are load-bearing, SetKeyVal stores a reference
-            stdHashtbl_Add(sithCog_g_pHashtable, v5->aName, v5);
-#else
-            stdHashtbl_Add(sithCog_g_pHashtable, pName, v5);
-#endif
-            ++sithWorld_g_pLastLoadedWorld->numCogScripts;
-            result = v5;
-        }
-        else
-        {
-            result = 0;
-        }
+#ifndef STDHASHTABLE_CRC32_KEYS
+    sithCogLongKey *key = NULL;
+    if (len >= sizeof(script->aName)) {
+        key = SITH_ALLOC(sizeof(*key) + len + 1);
+        if (!key) return NULL;
+        _memcpy(key->name, pName, len + 1);
     }
-    return result;
+#endif
+    _sprintf(path, "cog%c%s", '\\', pName);
+    if (!sithCogParse_Load(path, script, unk)) {
+#ifndef STDHASHTABLE_CRC32_KEYS
+        if (key) SITH_FREE(key);
+#endif
+        return NULL;
+    }
+
+    // Find, insert and remove must all use the complete requested name.
+#ifdef STDHASHTABLE_CRC32_KEYS
+    script->pathCrc = stdCrc32(pName, len);
+    stdHashtbl_Add(sithCog_g_pHashtable, pName, script);
+#else
+    if (key) {
+        if (stdHashtbl_Add(sithCog_g_pHashtable, key->name, script)) {
+            key->script = script;
+            key->next = sithCog_longKeys;
+            sithCog_longKeys = key;
+        } else {
+            SITH_FREE(key);
+        }
+    } else {
+        _memcpy(script->aName, pName, len + 1);
+        stdHashtbl_Add(sithCog_g_pHashtable, script->aName, script);
+    }
+#endif
+    ++world->numCogScripts;
+    return script;
 }
 
 void sithCog_RegisterFunction(SithCogSymbolTable *pTable, cogSymbolFunc_t pFunction, const char *pName)

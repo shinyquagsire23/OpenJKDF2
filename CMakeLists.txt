@@ -351,7 +351,7 @@ else()
             if(TARGET_MACOS)
                 macos_target_add_standard_deps(${test_name}_test)
             endif()
-            file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests/${test_name}/cog)
+            file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests/${test_name}/cog/subdir)
             add_test(NAME ${test_name}_lifecycle COMMAND ${test_name}_test)
             set_tests_properties(${test_name}_lifecycle PROPERTIES
                 WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests/${test_name}
