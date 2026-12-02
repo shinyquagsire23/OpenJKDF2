@@ -3,6 +3,7 @@
 #ifdef OPENJKDF2_ENABLE_CAPTURE
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -21,6 +22,7 @@ int stdCapture_Init(int argc, char** argv);
 void stdCapture_CheckDeadline(uint64_t nowMs);
 void stdCapture_ApplyCamera(void);
 int stdCapture_FrameReady(void);
+FILE* stdCapture_CreateOutput(const char* path);
 int stdCapture_WriteRgb(const unsigned char* pixels, int width, int height);
 void stdCapture_Complete(int success);
 #ifdef __cplusplus

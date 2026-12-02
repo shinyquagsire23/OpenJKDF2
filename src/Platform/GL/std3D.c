@@ -23,6 +23,7 @@
 #include "Platform/GL/jkgm.h"
 #include "Platform/GL/std3D_readback.h"
 #if defined(OPENJKDF2_ENABLE_CAPTURE) && defined(TARGET_CAN_JKGM) && !defined(TARGET_IOS) && !defined(TARGET_ANDROID) && !defined(ARCH_WASM)
+#include "Main/stdCapture.h"
 #include "Platform/GL/render_probe_output.h"
 #endif
 
@@ -5093,11 +5094,7 @@ int std3D_RenderProbeCapture(const char* path, int requestedW, int requestedH, i
     if (!Window_bRenderProbe || w < 1 || h < 1 || w > 4096 || h > 2160) return 0;
     char infoPath[800];
     if (snprintf(infoPath, sizeof(infoPath), "%s.txt", path) >= sizeof(infoPath)) return 0;
-    FILE* existing = fopen(path, "rb");
-    if (existing) { fclose(existing); return 0; }
-    existing = fopen(infoPath, "rb");
-    if (existing) { fclose(existing); return 0; }
-    FILE* info = fopen(infoPath, "w");
+    FILE* info = stdCapture_CreateOutput(infoPath);
     if (!info) return 0;
     uint8_t* pixels = malloc((size_t)w * (size_t)h * 3);
     if (!pixels) { fclose(info); remove(infoPath); return 0; }
@@ -5127,7 +5124,7 @@ int std3D_RenderProbeCapture(const char* path, int requestedW, int requestedH, i
         remove(infoPath);
         return 0;
     }
-    FILE* image = fopen(path, "wb");
+    FILE* image = stdCapture_CreateOutput(path);
     int ok = image && RenderProbe_WritePng(image, w, h, pixels);
     free(pixels);
     if (!ok) {
