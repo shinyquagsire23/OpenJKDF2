@@ -155,6 +155,22 @@ static int run_mode(int mots)
     CHECK(world.numCogs == before + 1);
     CHECK(remove("cog/lifecycle_capacity.cog") == 0);
 
+    const char *long_name = "lifecycle_script_with_a_long_relative_name.cog";
+    CHECK(write_cog("cog/lifecycle_script_with_a_long_relative_name.cog", 0));
+    sithCog *long_instance = sithCog_Load(long_name);
+    CHECK(long_instance && sithCog_LoadScript(long_name, 0) == long_instance->pScript);
+    CHECK(remove("cog/lifecycle_script_with_a_long_relative_name.cog") == 0);
+
+    // A relative subdirectory and the root may each contain a different script.
+    CHECK(write_cog("cog/subdir/shared.cog", SITH_COG_LOCAL));
+    CHECK(write_cog("cog/shared.cog", 0));
+    SithCogScript *nested = sithCog_LoadScript("subdir\\shared.cog", 0);
+    sithCog *root = sithCog_Load("shared.cog");
+    CHECK(nested && root && nested != root->pScript);
+    CHECK(nested->flags == SITH_COG_LOCAL && root->pScript->flags == 0);
+    CHECK(sithCog_LoadScript("subdir\\shared.cog", 0) == nested);
+    CHECK(remove("cog/subdir/shared.cog") == 0 && remove("cog/shared.cog") == 0);
+
     sithCog_FreeWorldCogs(&world);
     CHECK(world.aCogs == NULL && world.aCogScripts == NULL);
     CHECK(world.numCogs == 0 && world.numCogScripts == 0);
