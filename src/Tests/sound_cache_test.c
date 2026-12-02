@@ -115,10 +115,12 @@ static void sithWorld_UpdateLoadProgress(double value) { (void)value; }
 static struct { struct { char *value; } aArgs[3]; unsigned numArgs; } stdConffile_g_entry;
 static char *declaration;
 static int read_row;
+static unsigned header_fields = 3;
 static int stdConffile_ReadArgs(void) {
-    stdConffile_g_entry.numArgs = 3;
+    if (!read_row && !header_fields) return 0;
+    stdConffile_g_entry.numArgs = read_row ? 1 : header_fields;
     stdConffile_g_entry.aArgs[0].value = read_row++ ? "end" : "world";
-    stdConffile_g_entry.aArgs[1].value = "sounds";
+    stdConffile_g_entry.aArgs[1].value = stdConffile_g_entry.numArgs >= 2 ? "sounds" : NULL;
     stdConffile_g_entry.aArgs[2].value = declaration;
     return 1;
 }
@@ -219,6 +221,11 @@ static void test_growth_and_eviction(void) {
 static void test_declarations_and_zero(void) {
     char *bad[] = {"-1", "32768", "2147483648", "99999999999999999999999", "1x", ""};
     SithWorld world = {0}; set_world(&world);
+    declaration = "1";
+    for (header_fields = 0; header_fields < 3; ++header_fields) {
+        read_row = 0;
+        assert(!sithSound_ReadSoundsListText(&world, 0) && !world.sounds);
+    }
     for (unsigned i = 0; i < sizeof(bad)/sizeof(bad[0]); ++i) {
         declaration = bad[i]; read_row = 0; assert(!sithSound_ReadSoundsListText(&world, 0)); assert(!world.sounds);
     }
