@@ -159,6 +159,11 @@ def stage_pe(seeds, search_dirs, stage, records):
             if sha256(source) != done[key]["sha256"]:
                 raise RuntimeError(f"Conflicting PE filename: {source.name}")
             continue
+        # Explicit seeds and discovered imports must satisfy the same filename
+        # check, even when a seed is processed before anything imports it.
+        source_hash = sha256(source)
+        if any(sha256(path) != source_hash for path in candidates.get(key, []) if path != source):
+            raise RuntimeError(f"Ambiguous non-system dependency: {source.name}")
         header = pe_header(source)
         info = run(["x86_64-w64-mingw32-objdump", "-f", str(source)])
         description = run(["file", "-b", str(source)])
@@ -171,7 +176,7 @@ def stage_pe(seeds, search_dirs, stage, records):
             raise RuntimeError(f"No import records from objdump: {source}")
         dest = stage / source.name
         shutil.copy2(source, dest)
-        done[key] = {**header, "sha256": sha256(dest), "imports": imports,
+        done[key] = {**header, "sha256": source_hash, "imports": imports,
                      "file": description.strip(), "objdump_header": info}
         origins[source.name] = str(source)
         for name in imports:
@@ -184,8 +189,6 @@ def stage_pe(seeds, search_dirs, stage, records):
                     found = [runtime]
             if not found:
                 raise RuntimeError(f"Missing non-system dependency: {name} (imported by {source.name})")
-            if len({sha256(path) for path in found}) != 1:
-                raise RuntimeError(f"Ambiguous non-system dependency: {name}")
             queue.append(found[0])
     result = {path.name: done[path.name.lower()] for path in sorted(stage.iterdir())}
     write_json(records / "PE.json", result)

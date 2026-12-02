@@ -116,6 +116,20 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Missing non-system dependency"):
             v.stage_pe([exe], [], stage2, records)
 
+    def test_conflicting_dll_candidates_fail_in_either_seed_order(self):
+        dll = self.compile("Example.dll", "__declspec(dllexport) int answer(void) {return 42;}",
+                           "-shared", "-Wl,--out-implib," + str(self.root / "libexample.a"))
+        exe = self.compile("consumer.exe", "__declspec(dllimport) int answer(void); int main(void) {return answer();}",
+                           "-L" + str(self.root), "-lexample")
+        other = self.root / "other-build"
+        other.mkdir()
+        (other / "Example.dll").write_bytes(dll.read_bytes() + b"other build")
+        for index, seeds in enumerate(([exe, dll], [dll, exe])):
+            stage = self.root / f"stage-{index}"
+            stage.mkdir()
+            with self.subTest(first=seeds[0].name), self.assertRaisesRegex(RuntimeError, "Ambiguous"):
+                v.stage_pe(seeds, [self.root], stage, self.root)
+
     def test_bad_architecture_and_missing_inspector_fail(self):
         # Header-only synthetic PE, never executed. Test the independent header gate.
         data = bytearray(160)
