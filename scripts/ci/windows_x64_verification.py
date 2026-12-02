@@ -166,7 +166,7 @@ def stage_pe(seeds, search_dirs, stage, records):
             raise RuntimeError(f"Ambiguous non-system dependency: {source.name}")
         header = pe_header(source)
         info = run(["x86_64-w64-mingw32-objdump", "-f", str(source)])
-        description = run(["file", "-b", str(source)])
+        description = run(["file", "-L", "-b", str(source)])
         if ("file format pei-x86-64" not in info or "architecture: i386:x86-64" not in info
                 or not re.search(r"PE32\+.*x86-64", description)):
             raise RuntimeError(f"Architecture inspectors disagree: {source}")

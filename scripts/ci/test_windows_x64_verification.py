@@ -116,6 +116,18 @@ class VerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Missing non-system dependency"):
             v.stage_pe([exe], [], stage2, records)
 
+    @unittest.skipUnless(os.name == "posix", "the cross-build runs on Ubuntu")
+    def test_cmake_versioned_executable_symlink(self):
+        exe = self.compile("game.exe-6.0", "int main(void) {return 0;}")
+        link = self.root / "game.exe"
+        link.symlink_to(exe.name)
+        stage, records = self.root / "stage", self.root / "records"
+        stage.mkdir()
+        records.mkdir()
+        receipt = v.stage_pe([link], [], stage, records)
+        self.assertEqual(receipt["game.exe"]["sha256"], v.sha256(exe))
+        self.assertFalse((stage / "game.exe").is_symlink())
+
     def test_conflicting_dll_candidates_fail_in_either_seed_order(self):
         dll = self.compile("Example.dll", "__declspec(dllexport) int answer(void) {return 42;}",
                            "-shared", "-Wl,--out-implib," + str(self.root / "libexample.a"))
