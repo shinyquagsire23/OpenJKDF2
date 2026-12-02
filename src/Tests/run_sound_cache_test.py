@@ -21,23 +21,24 @@ def main():
              'src/Cog/sithCogExec.c', 'src/types.h', 'src/Tests/sound_cache_test.c',
              'src/Tests/run_sound_cache_test.py', 'src/engine_config.h']
     sources = {p: (ROOT / p).read_bytes() for p in paths}
-    value = re.sub(r'^#include[^\n]*\n', '', sources[paths[0]].decode(), flags=re.M)
+    text = {p: data.decode('utf-8').replace('\r\n', '\n') for p, data in sources.items()}
+    value = re.sub(r'^#include[^\n]*\n', '', text[paths[0]], flags=re.M)
     production = value[:value.index('#ifdef TARGET_RETRO_HOMEBREW\n// Added: fileRead')]
     production += value[value.index('int sithSound_UnloadData('):value.index('stdSound_buffer_t* sithSound_LoadData(')]
     production += value[value.index('int sithSound_FreeUpMemory('):value.index('stdSound_buffer_t* sithSound_InitFromPath(')]
-    header = sources[paths[1]].decode() + '\n' + sources['src/engine_config.h'].decode()
+    header = text[paths[1]] + '\n' + text['src/engine_config.h']
     api = '\n'.join(line for line in header.splitlines()
                     if line.startswith('#define SITHSOUND_') or re.match(r'^(int|void|sithSound\*) sithSound_.*;', line)
                     and not line.startswith('int sithSound_LoadFileData'))
-    types = sources['src/types.h'].decode()
+    types = text['src/types.h']
     file_types = set(re.findall(r'^typedef\s+\w+\s+stdFile_t;', types, re.M))
     if len(file_types) != 1:
         raise RuntimeError('Expected one platform-independent file-handle type; review fixture.')
     sound_type = types[types.index('typedef struct sithSound\n'):types.index('} sithSound;') + len('} sithSound;')]
-    world = sources[paths[2]].decode()
+    world = text[paths[2]]
     shutdown = world[world.index('void sithWorld_Shutdown()'):world.index('void sithWorld_SetLoadProgressCallback(')]
     assert 'sithSound_GetWorldSoundByIndex(pWorld, i)' in world
-    cog_source = sources[paths[3]].decode()
+    cog_source = text[paths[3]]
     cog = cog_source[cog_source.index('sithSound* sithCogExec_PopSound('):cog_source.index('SithSector* sithCogExec_PopSector(')]
     assert 'return sithSound_GetWorldSoundByIndex(world, idx);' in cog and 'sounds[' not in cog
     memory = world[world.index('    aCount[6] = pWorld->numSoundsLoaded;'):world.index('    aCount[8] = pWorld->numCogScripts;')]

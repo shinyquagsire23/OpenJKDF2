@@ -152,7 +152,7 @@ int sithSound_ReadSoundsListText(SithWorld *pWorld, int bSkip)
         return 0;
 
     sithWorld_UpdateLoadProgress(0.0);
-    if (!stdConffile_ReadArgs() 
+    if (!stdConffile_ReadArgs() || stdConffile_g_entry.numArgs < 3
         || _strcmp(stdConffile_g_entry.aArgs[0].value, "world") 
         || _strcmp(stdConffile_g_entry.aArgs[1].value, "sounds") )
     {
@@ -160,8 +160,7 @@ int sithSound_ReadSoundsListText(SithWorld *pWorld, int bSkip)
         return 0;
     }
 #ifdef NO_JK_MMAP
-    if (stdConffile_g_entry.numArgs < 3
-        || !sithSound_ParseCount(stdConffile_g_entry.aArgs[2].value, &numSounds))
+    if (!sithSound_ParseCount(stdConffile_g_entry.aArgs[2].value, &numSounds))
         return 0;
 #else
     numSounds = _atoi(stdConffile_g_entry.aArgs[2].value);
