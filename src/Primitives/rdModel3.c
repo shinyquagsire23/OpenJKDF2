@@ -1933,7 +1933,9 @@ void rdModel3_PreloadMaterials(rdModel3 *pModel3) {
                 if (pTex->alphaMats[mip].texture_loaded) {
                     continue;
                 }
-                if (!rdMaterial_AddToTextureCache(pMat, pTex, (int)mip, 0, (int)cel)) {
+                // The GL cache can return success without a slot when it is full.
+                if (!rdMaterial_AddToTextureCache(pMat, pTex, (int)mip, 0, (int)cel)
+                    || !pTex->alphaMats[mip].texture_loaded) {
                     return;
                 }
             }
