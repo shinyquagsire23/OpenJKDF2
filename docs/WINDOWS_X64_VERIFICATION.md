@@ -84,10 +84,10 @@ compiler when C++ code pulls exception/thread-local-storage objects from
 `libgcc_eh.a` after `libpthread.a` was scanned. A safe synthetic `std::string`
 program reproduced unresolved `pthread_getspecific`, `pthread_once` and
 `pthread_setspecific` symbols with the current upstream toolchain. The separate
-MinGW runtime archive grouping topic resolves that fixture and is recommended
-before a full hosted run. This verification topic keeps the existing toolchain
-unchanged; build failures remain visible in its records. It has no dependency on
-that topic's test files or version override APIs.
+MinGW runtime archive grouping topic addresses that linker failure. The
+full-game verification workflow can run independently with the existing
+toolchain. If a link fails, check the build log for the affected archive and
+unresolved symbols.
 
 ## Attribution
 
