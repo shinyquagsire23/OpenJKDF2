@@ -26,7 +26,7 @@ void jkgm_aligned_free(void* p);
 void jkgm_startup();
 void jkgm_populate_cache();
 void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial* material, int is_alpha_tex, int mipmap_level, int cel);
-int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha, rdMaterial* material, int cel);
+int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha, rdMaterial* material, rdTexture* pRdTexture, int cel);
 void jkgm_free_cache_entry(jkgm_cache_entry_t* entry);
 void jkgm_write_png(const char *pFname, int width, int height, uint8_t* paFramebuffer);
 

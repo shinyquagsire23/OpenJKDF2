@@ -642,7 +642,7 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
 
     if (!jkGuiBuildMulti_bRendering && jkPlayer_bEnableTexturePrecache) {
         //printf("PreInit %s %x %x %p %x\n", material->mat_fpath, texture->texture_id, texture->texture_loaded, vbuf, std3D_loadedTexturesAmt);
-        if (!jkgm_std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0, material, cel)) {
+        if (!jkgm_std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0, material, pRdTexture, cel)) {
             //printf("PreInit2 %s %x %x %p %x\n", material->mat_fpath, texture->texture_id, texture->texture_loaded, vbuf, std3D_loadedTexturesAmt);
             std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
         }
@@ -650,12 +650,14 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
     }
 }
 
-int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha, rdMaterial* material, int cel)
+int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha, rdMaterial* material, rdTexture* pRdTexture, int cel)
 {
     if (Main_bHeadless) return 0;
+    if (!std3D_IsReady()) return 0;
     if (texture->texture_loaded) return 1;
 
-    rdTexture *pRdTexture = &material->textures[cel];
+    // A MAT cel can refer to a different texture record, or share one.
+    // Update the record that owns this surface.
 
     //printf("Cache %s\n", material->mat_full_fpath);
 
