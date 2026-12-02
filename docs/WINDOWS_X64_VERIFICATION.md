@@ -89,22 +89,6 @@ before a full hosted run. This verification topic keeps the existing toolchain
 unchanged; build failures remain visible in its records. It has no dependency on
 that topic's test files or version override APIs.
 
-## Focused local validation
-
-With Python 3, `git`, `file`, and the x86-64 MinGW compiler/binutils installed:
-
-```sh
-python3 -B scripts/ci/test_windows_x64_verification.py
-```
-
-The tests call the production verification helpers, compile a tiny synthetic EXE
-and DLL, check transitive imports, and exercise missing dependencies, malformed or
-wrong-architecture headers, absent inspection tools/licenses, dirty source and
-changed hashes. Real sleeping-process fixtures check timeout cleanup, including a
-descendant with inherited output handles, cleanup failure, and child environment isolation. They use
-no retail data and never execute the Windows binaries.
-The workflow YAML can additionally be checked with `actionlint`.
-
 ## Attribution
 
 Adapted from `.github/workflows/windows-x64-retail-fidelity.yml` in

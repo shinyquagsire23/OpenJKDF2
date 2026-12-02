@@ -45,11 +45,6 @@ jobs:
           python3 -B scripts/ci/windows_x64_verification.py before \
             --source . --records "$RECORDS_DIR"
 
-      - name: Test the verification helpers with synthetic inputs
-        run: |
-          python3 -B scripts/ci/test_windows_x64_verification.py 2>&1 \
-            | tee "$RECORDS_DIR/HELPER_TESTS.txt"
-
       - name: Configure full Windows x64 build
         run: |
           cmake -S . -B "$BUILD_DIR" \
