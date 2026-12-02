@@ -132,7 +132,7 @@ int stdCapture_FrameReady(void) {
     cameraApplied = 0;
     return ++renderedFrames >= stdCapture_request.frame;
 }
-static FILE* create_new(const char* path) {
+FILE* stdCapture_CreateOutput(const char* path) {
     int fd = capture_open(path, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0600);
     if (fd < 0) return NULL;
     FILE* result = capture_fdopen(fd, "wb");
@@ -143,8 +143,8 @@ int stdCapture_WriteRgb(const unsigned char* pixels, int width, int height)
 {
     if (!active || !pixels || width != stdCapture_request.width || height != stdCapture_request.height) return 0;
     char receipt[1100]; snprintf(receipt, sizeof(receipt), "%s.json", stdCapture_request.output);
-    FILE* image = create_new(stdCapture_request.output); if (!image) return 0;
-    FILE* record = create_new(receipt); if (!record) { fclose(image); remove(stdCapture_request.output); return 0; }
+    FILE* image = stdCapture_CreateOutput(stdCapture_request.output); if (!image) return 0;
+    FILE* record = stdCapture_CreateOutput(receipt); if (!record) { fclose(image); remove(stdCapture_request.output); return 0; }
     int ok = fprintf(image, "P6\n%d %d\n255\n", width, height) > 0;
     for (int y = height - 1; ok && y >= 0; --y)
         ok = fwrite(pixels + (size_t)y*width*3, 3, width, image) == (size_t)width;
