@@ -157,6 +157,7 @@ int std3D_RecordPngFontGlyph(
     const rdRect* sourceRect
 );
 int std3D_RegisterPngFontAtlas(
+    const char* originalPath,
     const char* pngPath,
     const tVBuffer* originalBitmap,
     int originalWidth,

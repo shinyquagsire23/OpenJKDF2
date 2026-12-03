@@ -176,6 +176,8 @@ static GLuint std3D_pngMenuMaskTexture = 0;
 typedef struct std3DPngFontAtlas
 {
     const tVBuffer* originalBitmap;
+    // Added: PNG resource priority support - retain both resource paths.
+    char originalPath[256];
     char pngPath[256];
     int originalWidth;
     int originalHeight;
@@ -1437,21 +1439,27 @@ static void std3D_UpdatePngMenuMask(void)
 
 // Added: PNG font replacement - validate optional high-resolution atlas.
 static int std3D_ValidatePngFontAtlas(
+    const char* originalPath,
     const char* pngPath,
     int originalWidth,
     int originalHeight
 )
 {
-    if (!pngPath || originalWidth <= 0 || originalHeight <= 0)
+    if (!originalPath || !pngPath ||
+        originalWidth <= 0 || originalHeight <= 0)
+    {
         return 0;
+    }
 
     int width = 0;
     int height = 0;
     int hasAlpha = 0;
     unsigned char* pixels = NULL;
 
-    // Added: PNG font replacement - decode atlas using existing PNG loader.
-    if (!jkgm_loadPngImage(
+    // Added: PNG resource priority support - validate the PNG only
+    // when its loading priority equals or exceeds the original SFT.
+    if (!jkgm_loadPngResource(
+        originalPath,
         pngPath,
         &width,
         &height,
@@ -1488,6 +1496,7 @@ static int std3D_ValidatePngFontAtlas(
 
 // Added: PNG font replacement - register validated replacement atlas.
 int std3D_RegisterPngFontAtlas(
+    const char* originalPath,
     const char* pngPath,
     const tVBuffer* originalBitmap,
     int originalWidth,
@@ -1495,8 +1504,15 @@ int std3D_RegisterPngFontAtlas(
 )
 {
     // Added: PNG font replacement - reject invalid registration.
-    if (!pngPath || !originalBitmap ||
+    if (!originalPath || !pngPath || !originalBitmap ||
         originalWidth <= 0 || originalHeight <= 0)
+    {
+        return 0;
+    }
+
+    // Added: PNG resource priority support - prevent truncated paths.
+    if (strlen(originalPath) >= sizeof(std3D_pngFontAtlases[0].originalPath) ||
+        strlen(pngPath) >= sizeof(std3D_pngFontAtlases[0].pngPath))
     {
         return 0;
     }
@@ -1515,6 +1531,7 @@ int std3D_RegisterPngFontAtlas(
         return 0;
 
     int scale = std3D_ValidatePngFontAtlas(
+        originalPath,
         pngPath,
         originalWidth,
         originalHeight
@@ -1536,7 +1553,15 @@ int std3D_RegisterPngFontAtlas(
     atlas->scale = scale;
     atlas->textureId = 0;
 
-    // Added: PNG font replacement - retain replacement filename.
+    // Added: PNG resource priority support - retain original SFT path.
+    stdString_snprintf(
+        atlas->originalPath,
+        sizeof(atlas->originalPath),
+        "%s",
+        originalPath
+    );
+
+    // Added: PNG font replacement - retain replacement resource path.
     stdString_snprintf(
         atlas->pngPath,
         sizeof(atlas->pngPath),
@@ -2007,6 +2032,9 @@ static void std3D_LoadPngMenuBackground(void)
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
     const char* bmPath = jkGuiRend_PngGetBackgroundPath();
 
+    // Added: PNG resource priority support - use logical resource
+    // paths rather than a hardcoded filesystem directory.
+    char originalPath[256] = { 0 };
     char pngPath[256] = { 0 };
 
     if (bmPath && bmPath[0])
@@ -2019,10 +2047,17 @@ static void std3D_LoadPngMenuBackground(void)
         filename = filename ? filename + 1 : bmPath;
 
         snprintf(
+            originalPath,
+            sizeof(originalPath),
+            "ui\\bm\\%s",
+            filename
+        );
+
+        snprintf(
             pngPath,
             sizeof(pngPath),
-            "RESOURCE/ui/bm/%s",
-            filename
+            "%s",
+            originalPath
         );
 
         char* extension = strrchr(pngPath, '.');
@@ -2065,7 +2100,10 @@ static void std3D_LoadPngMenuBackground(void)
     int hasAlpha = 0;
     unsigned char* pixels = NULL;
 
-    if (!jkgm_loadPngImage(
+    // Added: PNG resource priority support - load the PNG only
+    // when its resource priority equals or exceeds the original BM.
+    if (!jkgm_loadPngResource(
+        originalPath,
         pngPath,
         &width,
         &height,
@@ -2074,7 +2112,8 @@ static void std3D_LoadPngMenuBackground(void)
         0
     ))
     {
-        // The original BM remains active when no PNG is available.
+        // Preserve the original BM when the PNG is unavailable,
+        // invalid, or has a lower resource loading priority.
         return;
     }
 
@@ -2177,8 +2216,10 @@ static void std3D_UploadPngFontAtlases(void)
         int hasAlpha = 0;
         unsigned char* pixels = NULL;
 
-        // Added: PNG font replacement - decode registered PNG artwork.
-        if (!jkgm_loadPngImage(
+        // Added: PNG resource priority support - resolve registered
+        // artwork through the same hierarchy used during validation.
+        if (!jkgm_loadPngResource(
+            atlas->originalPath,
             atlas->pngPath,
             &width,
             &height,

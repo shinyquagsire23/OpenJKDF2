@@ -20,6 +20,13 @@
 #include "stdPlatform.h"
 #include "jk.h"
 
+// Added: PNG resource priority support - use C linkage
+// when accessing the resource manager from C++.
+extern "C"
+{
+#include "Main/jkRes.h"
+}
+
 namespace fs = std::filesystem;
 
 extern "C" {
@@ -97,14 +104,43 @@ void print_hash(uint8_t *p){
     stdPlatform_Printf("\n");
 }
 
-bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAlpha, GLubyte **outData, int flip_bgr) {
+// Added: PNG resource priority support - read PNG data directly
+// from a loose resource file or GOB archive.
+static void jkgm_readPngResource(
+    png_structp png_ptr,
+    png_bytep data,
+    png_size_t length
+)
+{
+    stdFile_t* fd =
+        static_cast<stdFile_t*>(png_get_io_ptr(png_ptr));
+
+    if (!fd ||
+        jkRes_FileRead(*fd, data, length) != length)
+    {
+        png_error(png_ptr, "Failed to read PNG resource");
+    }
+}
+
+// Added: PNG resource priority support - shared decoder for
+// filesystem PNGs and resource-managed PNGs.
+static bool jkgm_decodePngImage(
+    const char* name,
+    FILE* fp,
+    stdFile_t resourceFile,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    GLubyte** outData,
+    int flip_bgr
+)
+{
     png_structp png_ptr = NULL;
     png_infop info_ptr = NULL;
     unsigned int sig_read = 0;
     int color_type = 0, interlace_type = 0;
-    FILE *fp = NULL;
- 
-    if ((fp = fopen(name, "rb")) == NULL)
+
+    if (!fp && !resourceFile)
         return false;
  
     /* Create and initialize the png_struct
@@ -122,7 +158,6 @@ bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAl
                                      NULL, NULL, NULL);
  
     if (png_ptr == NULL) {
-        fclose(fp);
         return false;
     }
  
@@ -131,7 +166,6 @@ bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAl
     info_ptr = png_create_info_struct(png_ptr);
     if (info_ptr == NULL) {
         stdPlatform_Printf("Failed in png_create_info_struct\n");
-        fclose(fp);
         png_destroy_read_struct(&png_ptr, NULL, NULL);
         return false;
     }
@@ -150,15 +184,25 @@ bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAl
         /* Free all of the memory associated
          * with the png_ptr and info_ptr */
         png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-        fclose(fp);
         /* If we get here, we had a
          * problem reading the file */
         return false;
     }
  
-    /* Set up the output control if
-     * you are using standard C streams */
-    png_init_io(png_ptr, fp);
+    // Added: PNG resource priority support - select the input
+    // method without duplicating the PNG decoding process.
+    if (resourceFile)
+    {
+        png_set_read_fn(
+            png_ptr,
+            &resourceFile,
+            jkgm_readPngResource
+        );
+    }
+    else
+    {
+        png_init_io(png_ptr, fp);
+    }
     //printf("png_init_io\n");
  
     /* If we have already
@@ -203,7 +247,6 @@ bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAl
     // Added: PNG menu background support
     if (!*outData) {
         png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-        fclose(fp);
         return false;
     }
     //intptr_t orig_ptr = (intptr_t)*outData;
@@ -251,9 +294,6 @@ bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAl
      * and free any memory allocated */
     png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
     //printf("png_destroy_read_struct\n");
- 
-    /* Close the file */
-    fclose(fp);
 
 #if 0
     if (!*outHasAlpha)
@@ -310,6 +350,38 @@ bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAl
     return true;
 }
 
+// Added: PNG resource priority support - preserve the original
+// filesystem loader used by JKGM material replacements.
+bool loadPngImage(
+    const char* name,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    GLubyte** outData,
+    int flip_bgr
+)
+{
+    FILE* fp = fopen(name, "rb");
+
+    if (!fp)
+        return false;
+
+    bool result = jkgm_decodePngImage(
+        name,
+        fp,
+        (stdFile_t)0,
+        outWidth,
+        outHeight,
+        outHasAlpha,
+        outData,
+        flip_bgr
+    );
+
+    fclose(fp);
+
+    return result;
+}
+
 // Added: PNG menu background support
 bool jkgm_loadPngImage(
     const char* name,
@@ -328,6 +400,42 @@ bool jkgm_loadPngImage(
         outData,
         flip_bgr
     );
+}
+
+// Added: PNG resource priority support - decode replacement
+// artwork using the game's normal resource loading hierarchy.
+bool jkgm_loadPngResource(
+    const char* originalPath,
+    const char* replacementPath,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    unsigned char** outData,
+    int flip_bgr
+)
+{
+    stdFile_t fd = jkRes_OpenReplacement(
+        originalPath,
+        replacementPath
+    );
+
+    if (!fd)
+        return false;
+
+    bool result = jkgm_decodePngImage(
+        replacementPath,
+        NULL,
+        fd,
+        outWidth,
+        outHeight,
+        outHasAlpha,
+        outData,
+        flip_bgr
+    );
+
+    jkRes_FileClose(fd);
+
+    return result;
 }
 
 } // extern "C"

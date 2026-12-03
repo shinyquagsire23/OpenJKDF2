@@ -54,6 +54,11 @@ int jkRes_LoadCD(int a1);
 //static int (*jkRes_LoadNew)(jkResGob *a1, char *a2, int a3) = (void*)jkRes_LoadNew_ADDR;
 
 stdFile_t jkRes_FileOpen(const char *fpath, const char *mode);
+// Added: PNG resource priority support.
+stdFile_t jkRes_OpenReplacement(
+    const char* originalPath,
+    const char* replacementPath
+);
 int jkRes_FileClose(stdFile_t fd);
 size_t jkRes_FileRead(stdFile_t fd, void* out, size_t len);
 size_t jkRes_FileWrite(stdFile_t fd, void* out, size_t len);
