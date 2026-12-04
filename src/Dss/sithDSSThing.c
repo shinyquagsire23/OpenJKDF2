@@ -637,6 +637,17 @@ void sithDSSThing_Fire(SithThing *pWeapon, SithThing *pProjectile, rdVector3 *pF
     sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, sendtoId, mpFlags, 0);
 }
 
+static SithThing* sithDSSThing_GetFireTemplate(int16_t templateIdx, int16_t scaleFlags)
+{
+    // Added: Older mods may already fire on every peer from their own broadcast COG.
+    // Resolve static templates on the firing message only when the author opts in.
+    if (templateIdx == -1)
+        return NULL;
+    if (templateIdx < 0 && ((uint16_t)scaleFlags & 0xff00u) != SITH_FIRE_SYNC_STATIC_TEMPLATE)
+        return NULL;
+    return sithTemplate_GetTemplateByIndex((uint16_t)templateIdx);
+}
+
 // MOTS altered (Added argument to sithWeapon_WeaponFireProjectile)
 int sithDSSThing_ProcessFire(SithMessage *pMsg)
 {
@@ -651,7 +662,7 @@ int sithDSSThing_ProcessFire(SithMessage *pMsg)
     {
         int16_t scaleFlags = NETMSG_POPS16();
         int16_t templateIdx = NETMSG_POPS16();
-        SithThing* pCreateThingTemplate = sithTemplate_GetTemplateByIndex(templateIdx);
+        SithThing* pCreateThingTemplate = sithDSSThing_GetFireTemplate(templateIdx, scaleFlags);
         sithSound* pSound = sithSound_GetFromIdx(NETMSG_POPS16());
         int anim = NETMSG_POPS16();
         rdVector3 aimError = NETMSG_POPVEC3();
@@ -689,7 +700,7 @@ int sithDSSThing_ProcessMOTSNew2(SithMessage *msg)
     if ( pThing )
     {
         int16_t scaleFlags = NETMSG_POPS16();
-        SithThing* pCreateThingTemplate = sithTemplate_GetTemplateByIndex(NETMSG_POPS16());
+        SithThing* pCreateThingTemplate = sithDSSThing_GetFireTemplate(NETMSG_POPS16(), scaleFlags);
         sithSound* pSound = sithSound_GetFromIdx(NETMSG_POPS16());
         int anim = NETMSG_POPS16();
         rdVector3 aimError = NETMSG_POPVEC3();
