@@ -107,7 +107,7 @@ int sithWorld_Startup()
 void sithWorld_Shutdown()
 {
 #ifdef NO_JK_MMAP
-    // Release sound pages while their owning world is still available.
+    // Added: release sound overflow pages while their owning world is still available
     if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->sounds)
         sithSound_FreeWorldSounds(sithWorld_g_pCurrentWorld);
 #endif
@@ -915,7 +915,7 @@ void sithWorld_GetMemoryUsage(SithWorld *pWorld, int *aMemUsed, int *aCount)
     aCount[6] = pWorld->numSoundsLoaded;
     for (int i = 0; i < pWorld->numSoundsLoaded; i++)
     {
-        // Altered: include loaded sound headers from stable overflow pages.
+        // Added: include loaded sound headers from overflow pages
         sithSound *sound = sithSound_GetWorldSoundByIndex(pWorld, i);
         if (sound)
             aMemUsed[6] += sound->bufferBytes + sizeof(sithSound);
