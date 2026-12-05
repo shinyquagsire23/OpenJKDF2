@@ -10,8 +10,7 @@
 
 static tHashTable* sithModel_hashtable;
 
-/* Added: the injected original executable still indexes aModels directly. Only the
- * source-built engine uses overflow pages; its consumers use the accessor. */
+// Added: nonmoving overflow pages for source-built engine (JK.EXE still indexes aModels directly)
 typedef struct sithModelPage {
     struct sithModelPage *next;
     uint32_t first, count;
@@ -104,7 +103,7 @@ int sithModel_ReadStaticModelsListText(SithWorld *pWorld, int bSkip)
         || _strcmp(stdConffile_g_entry.aArgs[0].value, "world")
         || _strcmp(stdConffile_g_entry.aArgs[1].value, "models"))
         return 0;
-    // Altered: validate the declaration before creating the world-owned model store.
+    // Added: validate the declaration before creating the world-owned model store
     char *end;
     long declared = strtol(stdConffile_g_entry.aArgs[2].value, &end, 10);
     if (end == stdConffile_g_entry.aArgs[2].value || *end || declared < 0 || declared > SITHMODEL_MAX_MODELS)
