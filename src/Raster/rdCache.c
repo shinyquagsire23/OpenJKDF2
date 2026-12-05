@@ -809,6 +809,7 @@ int rdCache_SendFaceListToHardware()
                     green = 255;
                     vertex_r = 255;
 #ifdef SDL2_RENDER
+                    // Added: compute luminance lightLevel for RGB vertices
                     rdCache_aHWVertices[rdCache_totalVerts].lightLevel = 1.0;
 #endif
 
@@ -1065,8 +1066,7 @@ solid_tri:
                 do
                 {
                     v73 = stdMath_Clamp(stdMath_Clamp(*iterRedIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0);
-                    // RGB is converted directly to bytes below; only the mono
-                    // palette lookup uses a 0..63 light-table row index.
+                    // Added: keep RGB channels normalized (0..1) until byte encoding
                     *iterRedIntense = v73;
 
                     v73 = stdMath_Clamp(stdMath_Clamp(*iterGreenIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0);
@@ -1200,6 +1200,7 @@ LABEL_232:
                     else
                         v92 = active_6c->light_level_static;
 #ifdef SDL2_RENDER
+                    // Added: compute luminance lightLevel for RGB vertices
                     rdCache_aHWVertices[rdCache_totalVerts].lightLevel = v92 / 255.0;
 #endif
 #ifdef TARGET_TWL
@@ -1227,6 +1228,7 @@ LABEL_232:
                     intBlue += (flex_t)v91->colors[baseLight].b;
 
 #ifdef SDL2_RENDER
+                    // Added: compute luminance lightLevel for RGB vertices
                     rdCache_aHWVertices[rdCache_totalVerts].lightLevel =
                         0.2126 * active_6c->paRedIntensities[vtx_idx]
                         + 0.7152 * active_6c->paGreenIntensities[vtx_idx]

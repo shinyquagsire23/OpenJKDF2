@@ -1272,8 +1272,7 @@ rdPrimit3_ClipFaceRGB
                 pfVar7 = idxInfo->paGreenIntensities;
                 piVar17 = idxInfo->vertexPosIdx;
                 pfVar8 = idxInfo->paBlueIntensities;
-                // Advance each output by its own element type instead of deriving
-                // its stride from the separate int vertex-index array.
+                // Added: advance RGB output iterators directly instead of via int stride
                 flex_t* redIter = mesh_out->paRedIntensities;
                 flex_t* greenIter = mesh_out->paGreenIntensities;
                 flex_t* blueIter = mesh_out->paBlueIntensities;

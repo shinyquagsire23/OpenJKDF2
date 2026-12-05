@@ -1582,8 +1582,7 @@ int sithThing_ReadStaticThingsListText(SithWorld *pWorld, int bSkip)
                 v24 = &sithWorld_g_pCurrentWorld->aSectors[v23];
                 sithThing_SetThingBasedOn(v21, v22);
 #ifdef JKM_LIGHTING
-                // The positional ARCH index belongs to this placement, so apply
-                // it after inheriting the template (which copies the whole thing).
+                // Added: apply positional ARCH index after template inheritance
                 if ( stdConffile_g_entry.numArgs >= 11 && (stdConffile_g_entry.aArgs[10].key == stdConffile_g_entry.aArgs[10].value)) // MOTS added (w/o comparison)
                 {
                     v23 = _atoi(stdConffile_g_entry.aArgs[10].value);

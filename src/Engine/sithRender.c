@@ -35,7 +35,7 @@
 #include "stdPlatform.h"
 
 #ifdef JKM_LIGHTING
-#include "Engine/sithRenderArchLighting.h"
+#include "Engine/sithRenderArchLighting.h" // Added: scoped ARCH lighting binding helpers
 #endif
 
 #if defined(TARGET_TWL)
@@ -254,14 +254,14 @@ void sithRender_Close()
 
     sithRenderSky_Close();
 #ifdef JKM_LIGHTING
-    sithRender_FreeArchLightingBuffers();
+    sithRender_FreeArchLightingBuffers(); // Added: release overflow ARCH lighting buffers
 #endif
 }
 
 void sithRender_Shutdown()
 {
 #ifdef JKM_LIGHTING
-    sithRender_FreeArchLightingBuffers();
+    sithRender_FreeArchLightingBuffers(); // Added: release overflow ARCH lighting buffers
 #endif
 }
 
@@ -1759,7 +1759,7 @@ void sithRender_RenderSectors()
     if (LIKELY(rdroid_curAcceleration))
     {
         rdSetZBufferMethod(RD_ZBUFFER_READ_WRITE);
-        rdSetVertexColorMode((sithRender_renderflags & 0x80) != 0);
+        rdSetVertexColorMode((sithRender_renderflags & 0x80) != 0); // Added: explicitly set mono/RGB mode
     }
     else
     {
@@ -2480,6 +2480,7 @@ LABEL_150:
                 i->renderData.curLightMode = i->renderData.desiredLightMode;
 
 #ifdef JKM_LIGHTING
+            // Added: bind and restore ARCH RGB/mono lighting pointers around draw
             if (sithRender_DrawLevelGeometryThing(i))
 #else
             if (sithRender_RenderThing(i))
@@ -3063,8 +3064,7 @@ void sithRender_RenderAlphaAdjoins()
     rdSetOcclusionMethod(0);
     rdSetSortingMethod(2);
 
-    // The intervening thing pass selects mono lighting. Deferred world faces
-    // must use the same explicit mode and world arrays as opaque world faces.
+    // Added: restore explicit RGB/mono mode and world arrays for deferred alpha adjoins
     rdSetVertexColorMode(rdroid_curAcceleration && (sithRender_renderflags & 0x80));
     sithRender_faceView.aVertices = sithWorld_g_pCurrentWorld->aTransformedVertices;
     sithRender_faceView.aTexVerticies = sithWorld_g_pCurrentWorld->aTexVerticies;
@@ -3178,6 +3178,7 @@ void sithRender_RenderAlphaAdjoins()
         }
 
 #ifdef JKM_LIGHTING
+        // Added: clip deferred alpha adjoins with RGB lighting when RGB mode is active
         if (rdGetVertexColorMode() == 1) {
             flex_t* mono = v0->surfaceInfo.intensities;
             uint32_t count = sithRender_faceView.numVertices;
@@ -3243,7 +3244,7 @@ void sithRender_RenderAlphaAdjoins()
                     v9->lightingMode = RD_LIGHTMODE_NOTLIT;
                 }
             }
-            else if ( rdGetVertexColorMode() == 0 && v9->lightingMode == RD_LIGHTMODE_GOURAUD)
+            else if ( rdGetVertexColorMode() == 0 && v9->lightingMode == RD_LIGHTMODE_GOURAUD) // Added: skip mono flat-collapse in RGB mode
             {
                 v20 = v9->vertexIntensities;
                 v21 = 1;

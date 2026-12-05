@@ -970,9 +970,7 @@ void jkPlayer_DrawPov()
     {
         SithThing* player = playerThings[playerThingIdx].actorThing;
 
-        // POV models have scalar 3DO lighting, not world architectural RGB
-        // arrays. Select their mode explicitly after any world/alpha pass,
-        // before drawing either the weapon or saber and flushing that cache.
+        // Added: select mono vertex color mode for POV weapon/saber draws
         rdSetVertexColorMode(0);
 
         // TODO: I think this explains some weird duplication

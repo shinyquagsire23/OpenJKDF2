@@ -1637,9 +1637,7 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
             rdModel3_numMeshLights,
             pCurMesh->vertexNormals,
             pCurMesh->aVertices,
-            // RGB primitives add their static channels separately. Including
-            // the scalar base here would count 3DO light twice and contaminate
-            // architectural RGB with the model's unrelated mono light.
+            // Added: omit scalar base in RGB mode so static RGB isn't contaminated
             rdGetVertexColorMode() == 1 ? NULL : pCurMesh->vertices_i,
             pCurMesh->vertices_unk,
             pCurMesh->numVertices,
