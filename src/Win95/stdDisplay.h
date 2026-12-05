@@ -82,6 +82,7 @@ static tVBuffer* (*stdDisplay_VBufferConvertColorFormat)(void* a, tVBuffer* b) =
 static int (*stdDisplay_GammaCorrect3)(int a1) = (void*)stdDisplay_GammaCorrect3_ADDR;
 #else
 extern uint32_t Video_menuTexId;
+void stdDisplay_RecreateTextures(void);
 
 int stdDisplay_Startup();
 int stdDisplay_VBufferFill(tVBuffer *a2, int fillColor, rdRect *a4);

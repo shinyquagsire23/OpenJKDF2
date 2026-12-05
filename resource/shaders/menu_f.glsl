@@ -14,6 +14,7 @@ uniform int pngMenuCharacterPreview;
 
 // PNG font replacement - enable direct RGBA glyph rendering.
 uniform int pngFontRendering;
+uniform int menuBilinear;
 
 in vec4 f_color;
 in vec2 f_uv;
@@ -55,10 +56,53 @@ void main(void)
         fragColor = texture(tex, vec2(f_uv.x, 1.0 - f_uv.y));
         return;
     }
-    vec4 sampled = texture(tex, f_uv);
-    float index = sampled.r;
+    vec4 palvald;
+    float index;
+    if (menuBilinear != 0)
+    {
+        vec2 texSize = vec2(textureSize(tex, 0));
+        vec2 texelPos = f_uv * texSize - 0.5;
+        vec2 frac = fract(texelPos);
+        vec2 base = (floor(texelPos) + 0.5) / texSize;
+        vec2 stepUv = 1.0 / texSize;
 
-    vec4 palvald = texture(displayPalette, vec2(index, 0.5));
+        float i00 = texture(tex, base).r;
+        float i10 = texture(tex, base + vec2(stepUv.x, 0.0)).r;
+        float i01 = texture(tex, base + vec2(0.0, stepUv.y)).r;
+        float i11 = texture(tex, base + stepUv).r;
+
+        float w00 = (1.0 - frac.x) * (1.0 - frac.y);
+        float w10 = frac.x * (1.0 - frac.y);
+        float w01 = (1.0 - frac.x) * frac.y;
+        float w11 = frac.x * frac.y;
+
+        vec3 rgbSum = vec3(0.0);
+        float wSum = 0.0;
+        if (i00 != 0.0) { rgbSum += texture(displayPalette, vec2(i00, 0.5)).rgb * w00; wSum += w00; }
+        if (i10 != 0.0) { rgbSum += texture(displayPalette, vec2(i10, 0.5)).rgb * w10; wSum += w10; }
+        if (i01 != 0.0) { rgbSum += texture(displayPalette, vec2(i01, 0.5)).rgb * w01; wSum += w01; }
+        if (i11 != 0.0) { rgbSum += texture(displayPalette, vec2(i11, 0.5)).rgb * w11; wSum += w11; }
+
+        if (usePngMenuBackground != 0)
+        {
+            vec2 guiUv = f_uv * pngMenuUvScale;
+            float mask = texture(pngMenuMask, guiUv).r;
+            vec3 c = wSum > 0.0 ? (rgbSum / wSum) : vec3(0.0);
+            vec4 guiColor = vec4(c, 1.0) * f_color;
+            fragColor = vec4(guiColor.rgb, guiColor.a * mask);
+            return;
+        }
+
+        if (wSum < 0.01)
+            discard;
+
+        fragColor = vec4(rgbSum / wSum, wSum) * f_color;
+        return;
+    }
+
+    vec4 sampled = texture(tex, f_uv);
+    index = sampled.r;
+    palvald = texture(displayPalette, vec2(index, 0.5));
 
     if (usePngMenuBackground != 0)
     {

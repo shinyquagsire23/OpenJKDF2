@@ -66,6 +66,9 @@ flex_t jkPlayer_gamma = 1.0;
 int jkPlayer_bEnableJkgm = 1;
 int jkPlayer_bEnableTexturePrecache = 1;
 int jkPlayer_bEnableArchLighting = 1;
+int jkPlayer_bNearestMenuHud = 1;
+int jkPlayer_bNearestCutscenes = 1;
+int jkPlayer_bNearestGameplay = 1;
 int jkPlayer_bKeepCorpses = 0;
 int jkPlayer_bFastMissionText = FAST_MISSION_TEXT_DEFAULT;
 int jkPlayer_bUseOldPlayerPhysics = 0;
@@ -193,6 +196,9 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterBool("r_bEnableJkgm",              1,                          &jkPlayer_bEnableJkgm,              CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_bEnableTexturePrecache",   1,                          &jkPlayer_bEnableTexturePrecache,   CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_bEnableArchLighting",      1,                          &jkPlayer_bEnableArchLighting,      CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_bNearestMenuHud",          1,                          &jkPlayer_bNearestMenuHud,          CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_bNearestCutscenes",        1,                          &jkPlayer_bNearestCutscenes,        CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_bNearestGameplay",         1,                          &jkPlayer_bNearestGameplay,         CVARFLAG_LOCAL);
     sithCvar_RegisterBool("g_bKeepCorpses",             0,                          &jkPlayer_bKeepCorpses,             CVARFLAG_LOCAL);
     sithCvar_RegisterBool("menu_bFastMissionText",      FAST_MISSION_TEXT_DEFAULT,  &jkPlayer_bFastMissionText,         CVARFLAG_LOCAL);
     sithCvar_RegisterBool("g_bUseOldPlayerPhysics",     0,                          &jkPlayer_bUseOldPlayerPhysics,     CVARFLAG_LOCAL);
@@ -209,6 +215,9 @@ void jkPlayer_StartupVars()
 
     sithCvar_RegisterBool("r_hidpi",                     0,                         &Window_isHiDpi_tmp,                CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_fullscreen",                0,                         &Window_isFullscreen_tmp,           CVARFLAG_LOCAL|CVARFLAG_READONLY);
+    sithCvar_RegisterInt("r_mode",                      -2,                         &Window_rMode,                      CVARFLAG_LOCAL|CVARFLAG_RESETVIDEO);
+    sithCvar_RegisterInt("r_width",                      0,                         &Window_rWidth,                     CVARFLAG_LOCAL|CVARFLAG_RESETVIDEO);
+    sithCvar_RegisterInt("r_height",                     0,                         &Window_rHeight,                    CVARFLAG_LOCAL|CVARFLAG_RESETVIDEO);
 #ifdef RDRASTER_SOFTWARE_RENDERER
     sithCvar_RegisterBool("r_softwareRenderer",          0,                         &rdroid_bSoftwareRenderer,          CVARFLAG_LOCAL);
 #endif
@@ -243,6 +252,9 @@ void jkPlayer_ResetVars()
     jkPlayer_bEnableJkgm = 1;
     jkPlayer_bEnableTexturePrecache = 1;
     jkPlayer_bEnableArchLighting = 1;
+    jkPlayer_bNearestMenuHud = 1;
+    jkPlayer_bNearestCutscenes = 1;
+    jkPlayer_bNearestGameplay = 1;
     jkPlayer_bKeepCorpses = 0;
     jkPlayer_bFastMissionText = FAST_MISSION_TEXT_DEFAULT;
     jkPlayer_bUseOldPlayerPhysics = 0;
@@ -592,6 +604,9 @@ void jkPlayer_WriteConf(char16_t *name)
         stdJSON_SaveBool(ext_fpath, "bEnableJkgm", jkPlayer_bEnableJkgm);
         stdJSON_SaveBool(ext_fpath, "bEnableTexturePrecache", jkPlayer_bEnableTexturePrecache);
         stdJSON_SaveBool(ext_fpath, "bEnableArchLighting", jkPlayer_bEnableArchLighting);
+        stdJSON_SaveBool(ext_fpath, "bNearestMenuHud", jkPlayer_bNearestMenuHud);
+        stdJSON_SaveBool(ext_fpath, "bNearestCutscenes", jkPlayer_bNearestCutscenes);
+        stdJSON_SaveBool(ext_fpath, "bNearestGameplay", jkPlayer_bNearestGameplay);
         stdJSON_SaveBool(ext_fpath, "bKeepCorpses", jkPlayer_bKeepCorpses);
         stdJSON_SaveBool(ext_fpath, "bFastMissionText", jkPlayer_bFastMissionText);
         stdJSON_SaveFloat(ext_fpath, "hudScale", jkPlayer_hudScale);
@@ -610,6 +625,9 @@ void jkPlayer_WriteConf(char16_t *name)
 #endif
 #ifdef FIXED_TIMESTEP_PHYS
         stdJSON_SaveBool(ext_fpath, "bJankyPhysics", jkPlayer_bJankyPhysics);
+#endif
+#ifdef RDRASTER_SOFTWARE_RENDERER
+        stdJSON_SaveBool(ext_fpath, "bSoftwareRenderer", rdroid_bSoftwareRenderer);
 #endif
 
 #ifdef QOL_IMPROVEMENTS
@@ -800,6 +818,9 @@ int jkPlayer_ReadConf(char16_t *name)
         jkPlayer_bEnableJkgm = stdJSON_GetBool(ext_fpath, "bEnableJkgm", jkPlayer_bEnableJkgm);
         jkPlayer_bEnableTexturePrecache = stdJSON_GetBool(ext_fpath, "bEnableTexturePrecache", jkPlayer_bEnableTexturePrecache);
         jkPlayer_bEnableArchLighting = stdJSON_GetBool(ext_fpath, "bEnableArchLighting", jkPlayer_bEnableArchLighting);
+        jkPlayer_bNearestMenuHud = stdJSON_GetBool(ext_fpath, "bNearestMenuHud", jkPlayer_bNearestMenuHud);
+        jkPlayer_bNearestCutscenes = stdJSON_GetBool(ext_fpath, "bNearestCutscenes", jkPlayer_bNearestCutscenes);
+        jkPlayer_bNearestGameplay = stdJSON_GetBool(ext_fpath, "bNearestGameplay", jkPlayer_bNearestGameplay);
         jkPlayer_bKeepCorpses = stdJSON_GetBool(ext_fpath, "bKeepCorpses", jkPlayer_bKeepCorpses);
 #ifndef TARGET_RETRO_HOMEBREW
         // Added: RETRO always uses the fast default (no input wait at load screens)
@@ -818,6 +839,9 @@ int jkPlayer_ReadConf(char16_t *name)
         jkPlayer_setCrosshairOnLightsaber = stdJSON_GetBool(ext_fpath, "setCrosshairOnLightsaber", jkPlayer_setCrosshairOnLightsaber);
         jkPlayer_setCrosshairOnFist = stdJSON_GetBool(ext_fpath, "setCrosshairOnFist", jkPlayer_setCrosshairOnFist);
         jkPlayer_bDisableWeaponWaggle = stdJSON_GetBool(ext_fpath, "bDisableWeaponWaggle", jkPlayer_bDisableWeaponWaggle);
+#ifdef RDRASTER_SOFTWARE_RENDERER
+        rdroid_bSoftwareRenderer = stdJSON_GetBool(ext_fpath, "bSoftwareRenderer", rdroid_bSoftwareRenderer);
+#endif
 #endif
 #ifdef FIXED_TIMESTEP_PHYS
         jkPlayer_bJankyPhysics = stdJSON_GetBool(ext_fpath, "bJankyPhysics", jkPlayer_bJankyPhysics);

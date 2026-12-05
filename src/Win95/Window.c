@@ -74,7 +74,31 @@ int Window_screenXSize = WINDOW_DEFAULT_WIDTH;
 int Window_screenYSize = WINDOW_DEFAULT_HEIGHT;
 int Window_isHiDpi = 0;
 int Window_isFullscreen = 0;
+int Window_fullscreenMode = WINDOW_MODE_WINDOWED;
+int Window_resW = 0;
+int Window_resH = 0;
+int Window_resHz = 0;
+int Window_rMode = -2; // idTech3/ioquake3 r_mode: -2 = Auto, -1 = Custom (r_width x r_height), 0..11 = standard modes
+int Window_rWidth = 0;
+int Window_rHeight = 0;
 int Window_needsRecreate = 0;
+
+// Standard idTech3 / ioquake3 r_mode resolution table
+static const int Window_aRModes[][2] = {
+    {320, 240},   // 0
+    {400, 300},   // 1
+    {512, 384},   // 2
+    {640, 480},   // 3
+    {800, 600},   // 4
+    {960, 720},   // 5
+    {1024, 768},  // 6
+    {1152, 864},  // 7
+    {1280, 1024}, // 8
+    {1600, 1200}, // 9
+    {2048, 1536}, // 10
+    {856, 480},   // 11
+};
+#define WINDOW_NUM_RMODES ((int)(sizeof(Window_aRModes) / sizeof(Window_aRModes[0])))
 int Window_bShouldPopSteamKeyboard = 0;
 #ifdef OPENJKDF2_ENABLE_CAPTURE
 int Window_bRenderProbe = 0;
@@ -95,32 +119,262 @@ void Window_SetHiDpi(int val)
     wuRegistry_SaveBool("Window_isHiDpi", Window_isHiDpi);
 }
 
-void Window_SetFullscreen(int val)
+void Window_SetFullscreenMode(int mode)
 {
 #ifdef OPENJKDF2_ENABLE_CAPTURE
     if (Window_bRenderProbe) return;
 #endif
-    if (Window_isFullscreen != val)
+    if (mode < WINDOW_MODE_WINDOWED || mode > WINDOW_MODE_FULLSCREEN)
+        mode = WINDOW_MODE_WINDOWED;
+
+    int isFs = (mode != WINDOW_MODE_WINDOWED) ? 1 : 0;
+    if (Window_fullscreenMode != mode || Window_isFullscreen != isFs)
     {
-        // Reset window when exiting fullscreen
-        // TODO: Add settings for these sizes maybe?
-        if (Window_isFullscreen && !val) {
-            Window_xSize = WINDOW_DEFAULT_WIDTH;
-            Window_ySize = WINDOW_DEFAULT_HEIGHT;
-            Window_screenXSize = WINDOW_DEFAULT_WIDTH;
-            Window_screenYSize = WINDOW_DEFAULT_HEIGHT;
+        if (Window_isFullscreen && !isFs) {
+            if (Window_resW > 0 && Window_resH > 0) {
+                Window_xSize = Window_resW;
+                Window_ySize = Window_resH;
+                Window_screenXSize = Window_resW;
+                Window_screenYSize = Window_resH;
+            }
+            else {
+                Window_xSize = WINDOW_DEFAULT_WIDTH;
+                Window_ySize = WINDOW_DEFAULT_HEIGHT;
+                Window_screenXSize = WINDOW_DEFAULT_WIDTH;
+                Window_screenYSize = WINDOW_DEFAULT_HEIGHT;
+            }
 #ifdef SDL2_RENDER
             Window_xPos = SDL_WINDOWPOS_CENTERED;
             Window_yPos = SDL_WINDOWPOS_CENTERED;
 #endif
         }
 
-        Window_isFullscreen = val;
+        Window_fullscreenMode = mode;
+        Window_isFullscreen = isFs;
         Window_needsRecreate = 1;
     }
 
+    wuRegistry_SaveInt("Window_fullscreenMode", Window_fullscreenMode);
     wuRegistry_SaveBool("Window_isFullscreen", Window_isFullscreen);
-    
+}
+
+void Window_SetFullscreen(int val)
+{
+    Window_SetFullscreenMode(val ? WINDOW_MODE_BORDERLESS : WINDOW_MODE_WINDOWED);
+}
+
+void Window_SetResolution(int w, int h, int hz)
+{
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (Window_bRenderProbe) return;
+#endif
+    if (w <= 0 || h <= 0) {
+        w = 0;
+        h = 0;
+        hz = 0;
+    }
+    if (hz < 0)
+        hz = 0;
+
+    if (Window_resW != w || Window_resH != h || Window_resHz != hz)
+    {
+        Window_resW = w;
+        Window_resH = h;
+        Window_resHz = hz;
+
+        if (Window_fullscreenMode == WINDOW_MODE_WINDOWED) {
+            if (w > 0 && h > 0) {
+                Window_xSize = w;
+                Window_ySize = h;
+                Window_screenXSize = w;
+                Window_screenYSize = h;
+            }
+            else {
+                Window_xSize = WINDOW_DEFAULT_WIDTH;
+                Window_ySize = WINDOW_DEFAULT_HEIGHT;
+                Window_screenXSize = WINDOW_DEFAULT_WIDTH;
+                Window_screenYSize = WINDOW_DEFAULT_HEIGHT;
+            }
+        }
+        Window_needsRecreate = 1;
+    }
+
+    // Keep r_mode / r_width / r_height synchronized with the active resolution
+    Window_rWidth = w;
+    Window_rHeight = h;
+    if (w == 0 && h == 0) {
+        Window_rMode = -2;
+    }
+    else {
+        int matched = -1;
+        for (int i = 0; i < WINDOW_NUM_RMODES; i++) {
+            if (Window_aRModes[i][0] == w && Window_aRModes[i][1] == h) {
+                matched = i;
+                break;
+            }
+        }
+        Window_rMode = matched;
+    }
+
+    wuRegistry_SaveInt("Window_resW", Window_resW);
+    wuRegistry_SaveInt("Window_resH", Window_resH);
+    wuRegistry_SaveInt("Window_resHz", Window_resHz);
+}
+
+void Window_ApplyVideoCvars(void)
+{
+    int w = 0;
+    int h = 0;
+    int requestedMode = Window_rMode;
+
+    if (requestedMode == -2) {
+        w = 0;
+        h = 0;
+    }
+    else if (requestedMode == -1) {
+        if (Window_rWidth <= 0 || Window_rHeight <= 0)
+            return;
+        w = Window_rWidth;
+        h = Window_rHeight;
+    }
+    else if (requestedMode >= 0 && requestedMode < WINDOW_NUM_RMODES) {
+        w = Window_aRModes[requestedMode][0];
+        h = Window_aRModes[requestedMode][1];
+    }
+    else {
+        return;
+    }
+
+    int hz = (w == Window_resW && h == Window_resH) ? Window_resHz : 0;
+    Window_SetResolution(w, h, hz);
+    Window_rMode = requestedMode;
+}
+
+void Window_GetMenuBufferSize(int bGameplay, uint32_t* outW, uint32_t* outH)
+{
+    uint32_t baseW = (uint32_t)Window_xSize;
+    uint32_t baseH = (uint32_t)Window_ySize;
+    if (bGameplay && Window_resW > 0 && Window_resH > 0) {
+        baseW = (uint32_t)Window_resW;
+        baseH = (uint32_t)Window_resH;
+    }
+
+    uint32_t newW = baseW;
+    uint32_t newH = baseH;
+    if (baseH > 0) {
+        newW = (uint32_t)((flex_t)baseW * ((480.0 * 2.0) / (flex_t)baseH) + 0.5);
+        newH = 480 * 2;
+    }
+
+    if (newW > baseW) {
+        newW = baseW;
+        newH = baseH;
+    }
+
+    if (newW < 640 || newH < 480) {
+        if (baseW > 0 && baseH > 0) {
+            if ((uint64_t)baseW * 480 >= (uint64_t)baseH * 640) {
+                newH = 480;
+                newW = (uint32_t)((flex_t)baseW * (480.0 / (flex_t)baseH) + 0.5);
+            }
+            else {
+                newW = 640;
+                newH = (uint32_t)((flex_t)baseH * (640.0 / (flex_t)baseW) + 0.5);
+            }
+        }
+        else {
+            newW = 640;
+            newH = 480;
+        }
+    }
+
+    if (outW) *outW = newW;
+    if (outH) *outH = newH;
+}
+
+int Window_EnumDisplayModes(WindowDisplayMode* outModes, int maxModes, int includeHz)
+{
+    int count = 0;
+    if (!outModes || maxModes <= 0)
+        return 0;
+
+    // Entry 0 is always Auto
+    outModes[count].w = 0;
+    outModes[count].h = 0;
+    outModes[count].hz = 0;
+    count++;
+
+#ifdef SDL2_RENDER
+    extern SDL_Window* displayWindow;
+    SDL_DisplayID displayID = displayWindow ? SDL_GetDisplayForWindow(displayWindow) : 0;
+    if (!displayID)
+        displayID = SDL_GetPrimaryDisplay();
+    if (displayID)
+    {
+        int numModes = 0;
+        SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayID, &numModes);
+        if (modes)
+        {
+            for (int i = 0; i < numModes && count < maxModes; i++)
+            {
+                SDL_DisplayMode* m = modes[i];
+                if (!m || m->w <= 0 || m->h <= 0)
+                    continue;
+                int hz = includeHz ? (int)(m->refresh_rate + 0.5f) : 0;
+                int dup = 0;
+                for (int j = 1; j < count; j++)
+                {
+                    if (outModes[j].w == m->w && outModes[j].h == m->h && (!includeHz || outModes[j].hz == hz))
+                    {
+                        dup = 1;
+                        break;
+                    }
+                }
+                if (!dup)
+                {
+                    outModes[count].w = m->w;
+                    outModes[count].h = m->h;
+                    outModes[count].hz = hz;
+                    count++;
+                }
+            }
+            SDL_free(modes);
+        }
+    }
+
+    // Ensure classic 4:3 / 5:4 resolutions are always available in Windowed and Borderless Fullscreen modes.
+    if (!includeHz)
+    {
+        static const int classicModes[][2] = {
+            {640, 480},
+            {800, 600},
+            {1024, 768},
+            {1280, 1024},
+        };
+        for (size_t i = 0; i < sizeof(classicModes) / sizeof(classicModes[0]) && count < maxModes; i++)
+        {
+            int cw = classicModes[i][0];
+            int ch = classicModes[i][1];
+            int dup = 0;
+            for (int j = 1; j < count; j++)
+            {
+                if (outModes[j].w == cw && outModes[j].h == ch)
+                {
+                    dup = 1;
+                    break;
+                }
+            }
+            if (!dup)
+            {
+                outModes[count].w = cw;
+                outModes[count].h = ch;
+                outModes[count].hz = 0;
+                count++;
+            }
+        }
+    }
+#endif
+    return count;
 }
 
 //static wm_handler Window_ext_handlers[16] = {0};
@@ -1529,31 +1783,26 @@ void Window_RecreateSDL2Window()
     stdPlatform_Printf("Recreating SDL2 Window!\n");
     Window_needsRecreate = 0;
 
+    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+
     if (displayWindow) {
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+        if (!Window_bRenderProbe)
+#endif
+            flags = SDL_GetWindowFlags(displayWindow) | SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+        flags &= ~(SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+
         std3D_FreeResources();
         SDL_GL_DestroyContext(glWindowContext);
         SDL_DestroyWindow(displayWindow);
+        glWindowContext = NULL;
+        displayWindow = NULL;
     }
 
     // HACK: side-step the json stuff
     if (Window_bShouldPopSteamKeyboard) {
         Window_isFullscreen = 1;
         Window_isHiDpi = 1;
-    }
-
-    SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
-
-#ifdef OPENJKDF2_ENABLE_CAPTURE
-    if (displayWindow && !Window_bRenderProbe) {
-#else
-    if (displayWindow) {
-#endif
-        flags = SDL_GetWindowFlags(displayWindow);
-        //std3D_FreeResources();
-        //SDL_GL_DestroyContext(glWindowContext);
-        //SDL_DestroyWindow(displayWindow);
-
-        flags |= SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
     }
 
 #ifdef WIN64_STANDALONE
@@ -1612,6 +1861,16 @@ void Window_RecreateSDL2Window()
 
     // SDL3 SDL_CreateWindow() dropped the x/y position params; position is set
     // separately below via SDL_SetWindowPosition() on desktop.
+#if !defined(ARCH_WASM) && !defined(TARGET_ANDROID) && !defined(TARGET_IOS)
+    if (Window_fullscreenMode == WINDOW_MODE_WINDOWED && Window_resW > 0 && Window_resH > 0
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+        && !stdCapture_IsActive() && !Window_bRenderProbe
+#endif
+    ) {
+        Window_screenXSize = Window_resW;
+        Window_screenYSize = Window_resH;
+    }
+#endif
 #ifdef ARCH_WASM
     displayWindow = SDL_CreateWindow(Window_isHiDpi ? "OpenJKDF2 HiDPI" : "OpenJKDF2", canvas_get_width(), canvas_get_height(), flags);
 #elif defined(TARGET_ANDROID)
@@ -1648,7 +1907,31 @@ void Window_RecreateSDL2Window()
 #else
     if (!Window_bHeadlessStartup) {
 #endif
-        SDL_SetWindowFullscreen(displayWindow, Window_isFullscreen ? true : false);
+        if (Window_fullscreenMode == WINDOW_MODE_FULLSCREEN) {
+            SDL_DisplayID displayID = SDL_GetDisplayForWindow(displayWindow);
+            if (!displayID)
+                displayID = SDL_GetPrimaryDisplay();
+            SDL_DisplayMode closest;
+            if (displayID && Window_resW > 0 && Window_resH > 0
+                && SDL_GetClosestFullscreenDisplayMode(displayID, Window_resW, Window_resH, (float)Window_resHz, Window_isHiDpi ? true : false, &closest)) {
+                SDL_SetWindowFullscreenMode(displayWindow, &closest);
+            }
+            else if (displayID) {
+                const SDL_DisplayMode* desktopMode = SDL_GetDesktopDisplayMode(displayID);
+                SDL_SetWindowFullscreenMode(displayWindow, desktopMode);
+            }
+            else {
+                SDL_SetWindowFullscreenMode(displayWindow, NULL);
+            }
+            SDL_SetWindowFullscreen(displayWindow, true);
+        }
+        else if (Window_fullscreenMode == WINDOW_MODE_BORDERLESS) {
+            SDL_SetWindowFullscreenMode(displayWindow, NULL);
+            SDL_SetWindowFullscreen(displayWindow, true);
+        }
+        else {
+            SDL_SetWindowFullscreen(displayWindow, false);
+        }
         SDL_RaiseWindow(displayWindow);
     }
 
@@ -1716,6 +1999,13 @@ void Window_RecreateSDL2Window()
 
     SDL_GetWindowSizeInPixels(displayWindow, &Window_xSize, &Window_ySize);
     SDL_GetWindowSize(displayWindow, &Window_screenXSize, &Window_screenYSize);
+    if (jkGame_isDDraw) {
+        jkMain_FixRes();
+        stdDisplay_SetMode(0, 0, 0);
+    }
+    else {
+        stdDisplay_RecreateTextures();
+    }
 
     Window_resized = 1;
 }
@@ -1925,9 +2215,14 @@ int Window_Main_Linux(int argc, char** argv)
     Window_RenderProbeApplySettings();
 #endif
 
-    int fullscreen = wuRegistry_GetBool("Window_isFullscreen", 0);
+    int legacyFullscreen = wuRegistry_GetBool("Window_isFullscreen", 0);
+    int fullscreenMode = wuRegistry_GetInt("Window_fullscreenMode", legacyFullscreen ? WINDOW_MODE_BORDERLESS : WINDOW_MODE_WINDOWED);
     int hidpi = wuRegistry_GetBool("Window_isHiDpi", 0);
-    Window_SetFullscreen(fullscreen);
+    int resW = wuRegistry_GetInt("Window_resW", 0);
+    int resH = wuRegistry_GetInt("Window_resH", 0);
+    int resHz = wuRegistry_GetInt("Window_resHz", 0);
+    Window_SetResolution(resW, resH, resHz);
+    Window_SetFullscreenMode(fullscreenMode);
     Window_SetHiDpi(hidpi);
     Window_RecreateSDL2Window();
 

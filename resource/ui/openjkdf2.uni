@@ -1,4 +1,4 @@
-MSGS 123          # <--- DON'T FORGET TO UPDATE THIS COUNT
+MSGS 146          # <--- DON'T FORGET TO UPDATE THIS COUNT
 
 #  "<key>"     <unused number>   "<string>"
 
@@ -51,6 +51,29 @@ MSGS 123          # <--- DON'T FORGET TO UPDATE THIS COUNT
    "GUIEXT_EN_TEXTURE_PRECACHE_HINT"      0 "Load all material textures ahead-of-time instead of just-in-time?"
    "GUIEXT_EN_ARCH_LIGHTING"              0 "Sample baked 3DO floor lighting"
    "GUIEXT_EN_ARCH_LIGHTING_HINT"         0 "Light players, weapons, and pickups from baked 3DO architecture lighting."
+   "GUIEXT_GRAPHICS"                      0 "Graphics"
+   "GUIEXT_GRAPHICS_HINT"                 0 "Change display, visual, and advanced graphics settings."
+   "GUIEXT_VISUALS"                       0 "Visuals"
+   "GUIEXT_VISUALS_HINT"                  0 "Configure visual effects, texture filtering, and scaling."
+   "GUIEXT_ADVANCED_HINT"                 0 "Configure advanced graphics and engine options."
+   "GUIEXT_WINDOW_MODE"                   0 "Mode:"
+   "GUIEXT_WINDOW_MODE_HINT"              0 "Switch between Windowed, Borderless Fullscreen, and Fullscreen."
+   "GUIEXT_WINMODE_WINDOWED"              0 "Windowed"
+   "GUIEXT_WINMODE_BORDERLESS"            0 "Borderless"
+   "GUIEXT_WINMODE_FULLSCREEN"            0 "Fullscreen"
+   "GUIEXT_RENDERER"                      0 "Renderer:"
+   "GUIEXT_RENDERER_HINT"                 0 "Switch between OpenGL and the software renderer."
+   "GUIEXT_RENDERER_OPENGL"               0 "OpenGL"
+   "GUIEXT_RENDERER_SOFTWARE"             0 "Software"
+   "GUIEXT_RESOLUTION"                    0 "Resolution:"
+   "GUIEXT_RESOLUTION_HINT"               0 "Select display resolution (applied at startup or when changing display mode)."
+   "GUIEXT_RES_AUTO"                      0 "Auto"
+   "GUIEXT_NEAREST_MENU_HUD"              0 "Use nearest filtering for menus and HUD"
+   "GUIEXT_NEAREST_MENU_HUD_HINT"         0 "Use crisp nearest-neighbor scaling for menus and HUD instead of bilinear filtering."
+   "GUIEXT_NEAREST_CUTSCENES"             0 "Use nearest filtering for cutscenes"
+   "GUIEXT_NEAREST_CUTSCENES_HINT"        0 "Use crisp nearest-neighbor scaling for cutscenes instead of bilinear filtering."
+   "GUIEXT_NEAREST_GAMEPLAY"              0 "Use nearest filtering for gameplay"
+   "GUIEXT_NEAREST_GAMEPLAY_HINT"         0 "Use crisp nearest-neighbor scaling when upscaling gameplay instead of bilinear filtering."
 
 # TWL-only for now
    "GUIEXT_EN_EMISSIVE_TEXTURES"          0 "Enable emissive textures"

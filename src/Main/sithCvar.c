@@ -4,6 +4,7 @@
 #include "General/stdStrTable.h"
 #include "General/stdJSON.h"
 #include "Main/jkHud.h"
+#include "Win95/Window.h"
 #include "World/jkPlayer.h"
 #include "Platform/Common/stdUpdater.h"
 #include "stdPlatform.h"
@@ -443,6 +444,9 @@ int sithCvar_UpdateLinkInternal(tSithCvar* pCvar)
     if ((pCvar->flags & CVARFLAG_RESETHUD) && jkHud_bOpened) {
         jkHud_Close();
         jkHud_Open();
+    }
+    if (pCvar->flags & CVARFLAG_RESETVIDEO) {
+        Window_ApplyVideoCvars();
     }
     return 1;
 }

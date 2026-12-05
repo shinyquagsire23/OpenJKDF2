@@ -1,4 +1,5 @@
 #include "Video.h"
+#include "Win95/Window.h"
 
 #include "Engine/rdroid.h"
 #include "Engine/sithCamera.h"
@@ -43,8 +44,8 @@ tVBuffer* Video_swEnsureWorldBuffer(void)
     if (Video_pMenuBuffer == NULL || Video_pMenuBuffer->format.width == 0 || Video_pMenuBuffer->format.height == 0)
         return NULL;
 
-    int w = Video_pMenuBuffer->format.width;
-    int h = Video_pMenuBuffer->format.height;
+    int w = (Window_resW > 0 && Window_resH > 0) ? Window_resW : Video_pMenuBuffer->format.width;
+    int h = (Window_resW > 0 && Window_resH > 0) ? Window_resH : Video_pMenuBuffer->format.height;
 
     // Drop the old buffer when the window (and thus the menu buffer) resized.
     if (Video_pSwWorldBuffer != NULL

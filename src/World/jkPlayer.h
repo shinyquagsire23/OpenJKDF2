@@ -157,6 +157,9 @@ extern flex_t jkPlayer_canonicalPhysTickrate;
 extern int jkPlayer_bEnableJkgm;
 extern int jkPlayer_bEnableTexturePrecache;
 extern int jkPlayer_bEnableArchLighting;
+extern int jkPlayer_bNearestMenuHud;
+extern int jkPlayer_bNearestCutscenes;
+extern int jkPlayer_bNearestGameplay;
 
 extern int jkPlayer_bKeepCorpses;
 extern int jkPlayer_bFastMissionText;

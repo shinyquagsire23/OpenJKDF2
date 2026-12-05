@@ -48,10 +48,34 @@ void Window_GetDrawHandlers(WindowDrawHandler_t *a1, WindowDrawHandler_t *a2);
 // Added
 int Window_DefaultHandler(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam, void* unused);
 
+enum WindowFullscreenMode_e {
+    WINDOW_MODE_WINDOWED = 0,
+    WINDOW_MODE_BORDERLESS = 1,
+    WINDOW_MODE_FULLSCREEN = 2,
+};
+
+typedef struct WindowDisplayMode {
+    int w;
+    int h;
+    int hz;
+} WindowDisplayMode;
+
 extern int Window_isHiDpi;
 extern int Window_isFullscreen;
+extern int Window_fullscreenMode;
+extern int Window_resW;
+extern int Window_resH;
+extern int Window_resHz;
+extern int Window_rMode;
+extern int Window_rWidth;
+extern int Window_rHeight;
 void Window_SetHiDpi(int val);
 void Window_SetFullscreen(int val);
+void Window_SetFullscreenMode(int mode);
+void Window_SetResolution(int w, int h, int hz);
+void Window_ApplyVideoCvars(void);
+void Window_GetMenuBufferSize(int bGameplay, uint32_t* outW, uint32_t* outH);
+int Window_EnumDisplayModes(WindowDisplayMode* outModes, int maxModes, int includeHz);
 
 
 extern int Window_screenXSize;

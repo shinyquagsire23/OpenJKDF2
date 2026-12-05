@@ -211,6 +211,8 @@ int jkGame_Update()
     tVBuffer* rdsw_pWorldBuf = NULL;
     tVBuffer* rdsw_pSavedVBuf = NULL;
     tVBuffer* rdsw_pRenderBuf = NULL;
+    rdCanvas rdsw_savedCanvas;
+    int rdsw_bSavedCanvas = 0;
     // On a hardware->software transition, free the material GL textures the hardware path uploaded:
     // the software rasterizer samples texels from the system-RAM SDL surfaces and never touches VRAM,
     // so those textures are dead weight while SW is active. They re-upload lazily (texture_loaded is
@@ -229,8 +231,10 @@ int jkGame_Update()
         rdsw_pRenderBuf = rdsw_pWorldBuf;
         if (rdsw_pWorldBuf && Video_pCanvas)
         {
+            rdsw_savedCanvas = *Video_pCanvas;
+            rdsw_bSavedCanvas = 1;
             rdsw_pSavedVBuf = Video_pCanvas->pVBuffer;
-            Video_pCanvas->pVBuffer = rdsw_pWorldBuf;
+            rdCanvas_NewEntry(Video_pCanvas, 0, rdsw_pWorldBuf, Video_pCanvas->d3d_vbuf, 0, 0, 0, 0, Video_pCanvas->field_14);
             // Clear to fill color (index 0) so untouched pixels present transparent (menu shader
             // discards index 0), matching the per-frame Video_pMenuBuffer fill for the world.
             stdDisplay_VBufferLock(rdsw_pWorldBuf);
@@ -285,7 +289,10 @@ int jkGame_Update()
         if (rdsw_pWorldBuf && Video_pCanvas)
         {
             stdDisplay_VBufferUnlock(rdsw_pWorldBuf);
-            Video_pCanvas->pVBuffer = rdsw_pSavedVBuf;   // restore the menu-buffer canvas for the HUD
+            if (rdsw_bSavedCanvas)
+                *Video_pCanvas = rdsw_savedCanvas;
+            else
+                Video_pCanvas->pVBuffer = rdsw_pSavedVBuf; // restore the menu-buffer canvas for the HUD
             Video_swWorldPresentPending = 1;             // world rendered this frame → present it
         }
         else

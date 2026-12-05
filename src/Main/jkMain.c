@@ -1653,6 +1653,10 @@ void jkMain_FixRes()
     uint32_t newW = Window_xSize;
     uint32_t newH = Window_ySize;
 
+#ifdef SDL2_RENDER
+    // Added: size HUD/menu buffer from gameplay resolution aspect so HUD/console pixels stay 1:1
+    Window_GetMenuBufferSize(1, &newW, &newH);
+#else
     //if (jkGame_isDDraw)
     {
         newW = (uint32_t)((flex_t)Window_xSize * ((480.0*2.0)/Window_ySize));
@@ -1669,6 +1673,7 @@ void jkMain_FixRes()
         newW = 640;
     if (newH < 480)
         newH = 480;
+#endif
 
 #ifdef TARGET_DREAMCAST
     newW = 640;
@@ -1759,6 +1764,10 @@ int jkMain_SetVideoMode()
     uint32_t newW = Window_xSize;
     uint32_t newH = Window_ySize;
 
+#ifdef SDL2_RENDER
+    // Added: size HUD/menu buffer from gameplay resolution aspect so HUD/console pixels stay 1:1
+    Window_GetMenuBufferSize(1, &newW, &newH);
+#else
     //if (jkGame_isDDraw)
     {
         newW = (uint32_t)((flex_t)Window_xSize * ((480.0*2.0)/Window_ySize));
@@ -1775,6 +1784,7 @@ int jkMain_SetVideoMode()
         newW = 640;
     if (newH < 480)
         newH = 480;
+#endif
 
     Video_modeStruct.viewSizeIdx = 0;
     Video_modeStruct.aViewSizes[Video_modeStruct.viewSizeIdx].xMin = 0;
@@ -1842,10 +1852,10 @@ int jkMain_SetVideoMode()
     sithRender_SetTexMode(Video_modeStruct.texMode);
     sithCamera_Open(Video_pCanvas, stdDisplay_pCurVideoMode->widthMaybe);
 
+    jkGame_isDDraw = 1; // Added: mark gameplay active before stdDisplay_SetMode so menu buffer uses gameplay aspect
     stdDisplay_SetMode(0, 0, 0);
 
     Video_bOpened = 1;
-    jkGame_isDDraw = 1;
     return 1;
 }
 #endif

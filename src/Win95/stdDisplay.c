@@ -77,22 +77,8 @@ int stdDisplay_SetMode(unsigned int modeIdx, const void *palette, int paged)
     uint32_t newW = Window_xSize;
     uint32_t newH = Window_ySize;
 
-    //if (jkGame_isDDraw)
-    {
-        newW = (uint32_t)((flex_t)Window_xSize * ((480.0*2.0)/Window_ySize));
-        newH = 480*2;
-    }
-
-    if (newW > Window_xSize)
-    {
-        newW = Window_xSize;
-        newH = Window_ySize;
-    }
-
-    if (newW < 640)
-        newW = 640;
-    if (newH < 480)
-        newH = 480;
+    // Added: size menu/HUD buffer from gameplay resolution aspect when in-game so HUD/console pixels stay 1:1
+    Window_GetMenuBufferSize(jkGame_isDDraw, &newW, &newH);
 
     stdDisplay_pCurVideoMode = &Video_renderSurface[modeIdx];
     
@@ -189,6 +175,38 @@ int stdDisplay_SetMode(unsigned int modeIdx, const void *palette, int paged)
     Video_bModeSet = 1;
     
     return 1;
+}
+
+void stdDisplay_RecreateTextures(void)
+{
+#ifdef SDL2_RENDER
+    if (!Video_bModeSet)
+        return;
+
+    if (Video_menuBuffer.sdlSurface)
+    {
+        int newW = Video_menuBuffer.format.width;
+        int newH = Video_menuBuffer.format.height;
+        glGenTextures(1, &Video_menuTexId);
+        glBindTexture(GL_TEXTURE_2D, Video_menuTexId);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, newW, newH, 0, GL_RED, GL_UNSIGNED_BYTE, Video_menuBuffer.sdlSurface->pixels);
+    }
+
+    if (Video_overlayMapBuffer.sdlSurface)
+    {
+        int newW = Video_overlayMapBuffer.format.width;
+        int newH = Video_overlayMapBuffer.format.height;
+        glGenTextures(1, &Video_overlayTexId);
+        glBindTexture(GL_TEXTURE_2D, Video_overlayTexId);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, newW, newH, 0, GL_RED, GL_UNSIGNED_BYTE, Video_overlayMapBuffer.sdlSurface->pixels);
+    }
+#endif
 }
 
 int stdDisplay_ClearRect(tVBuffer *buf, int fillColor, rdRect *rect)
