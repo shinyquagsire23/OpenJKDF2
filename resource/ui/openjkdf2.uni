@@ -49,6 +49,8 @@ MSGS 117          # <--- DON'T FORGET TO UPDATE THIS COUNT
    "GUIEXT_EN_JKGFXMOD_HINT"              0 "Override in-game textures with textures from jkgm folder?"
    "GUIEXT_EN_TEXTURE_PRECACHE"           0 "Enable texture precaching"
    "GUIEXT_EN_TEXTURE_PRECACHE_HINT"      0 "Load all material textures ahead-of-time instead of just-in-time?"
+   "GUIEXT_EN_ARCH_LIGHTING"              0 "Sample baked 3DO floor lighting"
+   "GUIEXT_EN_ARCH_LIGHTING_HINT"         0 "Light players, weapons, and pickups from baked 3DO architecture lighting."
 
 # TWL-only for now
    "GUIEXT_EN_EMISSIVE_TEXTURES"          0 "Enable emissive textures"

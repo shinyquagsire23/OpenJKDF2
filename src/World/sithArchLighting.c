@@ -12,6 +12,7 @@
 #include "Raster/rdFace.h"
 #include "General/stdMath.h"
 #include "Primitives/rdVector.h"
+#include "World/jkPlayer.h"
 #include "World/sithWorld.h"
 #include <math.h>
 #endif
@@ -442,6 +443,10 @@ static void sithArchLighting_BuildGrid(SithWorld* pWorld)
 
 flex_t sithArchLighting_ThingAmbient(SithThing* pThing, flex_t ambient)
 {
+#ifdef QOL_IMPROVEMENTS
+    if (!jkPlayer_bEnableArchLighting)
+        return ambient;
+#endif
     SithWorld* pWorld = sithWorld_g_pCurrentWorld;
     if (Main_bMotsCompat || !pThing || !pWorld || !pWorld->aArchlights || pWorld->numArchLights <= 0)
         return ambient;

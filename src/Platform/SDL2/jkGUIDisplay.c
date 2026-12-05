@@ -104,6 +104,9 @@ static jkGuiElement jkGuiDisplay_aElementsAdvanced[22] = {
     
     { ELEMENT_CHECKBOX,    0,            0, "GUIEXT_EN_JKGFXMOD",            0, {20, 150, 300, 40},  1, 0, "GUIEXT_EN_JKGFXMOD_HINT",          0, 0, 0, {0}, 0},
     { ELEMENT_CHECKBOX,    0,            0, "GUIEXT_EN_TEXTURE_PRECACHE",   0, {20, 190, 300, 40},  1, 0, "GUIEXT_EN_TEXTURE_PRECACHE_HINT",          0, 0, 0, {0}, 0},
+#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+    { ELEMENT_CHECKBOX,    0,            0, "GUIEXT_EN_ARCH_LIGHTING",      0, {20, 230, 300, 40},  1, 0, "GUIEXT_EN_ARCH_LIGHTING_HINT",     0, 0, 0, {0}, 0},
+#endif
     
     { ELEMENT_END,         0,            0, NULL,                   0, {0},                 0, 0, NULL,                        0, 0, 0, {0}, 0},
 };
@@ -170,6 +173,9 @@ int jkGuiDisplay_ShowAdvanced()
     jkGui_sub_412E20(&jkGuiDisplay_menuAdvanced, 100, 104, 100);
     jkGuiDisplay_aElementsAdvanced[9].selectedTextEntry = jkPlayer_bEnableJkgm;
     jkGuiDisplay_aElementsAdvanced[10].selectedTextEntry = jkPlayer_bEnableTexturePrecache;
+#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+    jkGuiDisplay_aElementsAdvanced[11].selectedTextEntry = jkPlayer_bEnableArchLighting;
+#endif
     
     jkGuiRend_MenuSetReturnKeyShortcutElement(&jkGuiDisplay_menuAdvanced, &jkGuiDisplay_aElementsAdvanced[7]);
     jkGuiRend_MenuSetEscapeKeyShortcutElement(&jkGuiDisplay_menuAdvanced, &jkGuiDisplay_aElementsAdvanced[8]);
@@ -183,6 +189,9 @@ int jkGuiDisplay_ShowAdvanced()
         {
             jkPlayer_bEnableJkgm = jkGuiDisplay_aElementsAdvanced[9].selectedTextEntry;
             jkPlayer_bEnableTexturePrecache = jkGuiDisplay_aElementsAdvanced[10].selectedTextEntry;
+#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+            jkPlayer_bEnableArchLighting = jkGuiDisplay_aElementsAdvanced[11].selectedTextEntry;
+#endif
 
             std3D_PurgeEntireTextureCache();
 
