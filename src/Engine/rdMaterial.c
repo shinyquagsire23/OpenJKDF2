@@ -60,8 +60,7 @@ static int rdMaterial_ReadPackedRows(stdFile_t fhand, uint8_t* pOut, size_t capa
     return 1;
 }
 
-// A MAT may include a complete chain down to 1x1. The renderer has a fixed
-// number of slots and expects both dimensions of each retained mip to be nonzero.
+// Added: clamp declared mip count to resident renderer slots with nonzero dimensions
 static int rdMaterial_ResidentMipCount(uint32_t width, uint32_t height, uint32_t fileMips, uint32_t slots)
 {
     if (!width || !height || width > INT32_MAX || height > INT32_MAX || fileMips > 31)
@@ -77,6 +76,7 @@ static int rdMaterial_ResidentMipCount(uint32_t width, uint32_t height, uint32_t
     return (int)count;
 }
 
+// Added: skip excess disk mip levels past resident renderer slots
 static int rdMaterial_ReadMipTail(stdFile_t file, const rdTextureHeader* header, uint32_t firstMip, uint32_t bpp)
 {
     uint8_t scratch[1024];
@@ -334,6 +334,7 @@ int rdMaterial_LoadEntry_Common(char *mat_fpath, rdMaterial *material, int creat
       while ( 1 )
       {
         //printf("asdf %x %x\n", tex_numa, material->num_textures);
+        // Added: validate texture header and compute resident mip count
         int residentMips;
         if (!rdMaterial_ReadExact(mat_file_, &tex_header_1, sizeof(rdTextureHeader))
             || (residentMips = rdMaterial_ResidentMipCount(tex_header_1.width, tex_header_1.height, tex_header_1.num_mipmaps,
@@ -475,8 +476,7 @@ no_loading:
         ++texture_struct;
         if ( mipmap_num >= texture->num_mipmaps )
         {
-          // The next texture header (or the material palette) follows every
-          // declared mip, including the ones we didn't keep in runtime slots.
+          // Added: skip excess disk mips so the stream aligns with the next header/palette
           if (mipmap_num < tex_header_1.num_mipmaps
               && !rdMaterial_ReadMipTail(mat_file__, &tex_header_1, mipmap_num, format.format.bpp))
           {
