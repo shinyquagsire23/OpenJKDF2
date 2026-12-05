@@ -322,6 +322,16 @@ void main(void)
         if (sampled_color.a < 0.01) {
             discard;
         }
+
+        // Cutout textures (leaves, grates, railings) are solid or see-through, like the
+        // unfiltered path above: keep a pixel where at least half of the filtered texels are
+        // solid and draw it solid.
+        if (blend_mode == D3DBLEND_SRCALPHA) {
+            if (sampled_color.a < 0.5) {
+                discard;
+            }
+            sampled_color = vec4(sampled_color.rgb / sampled_color.a, 1.0);
+        }
     }
 #endif
 
