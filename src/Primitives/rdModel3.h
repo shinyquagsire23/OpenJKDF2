@@ -215,6 +215,7 @@ MATH_FUNC FAST_FUNC int rdModel3_DrawFace(rdFace *pFace, int lightFlags);
 
 // Added: Data preloading
 void rdModel3_EnsureMaterialData(rdThing *pRdThing);
+void rdModel3_PreloadMaterials(rdModel3 *pModel3);
 
 #ifdef __cplusplus
 }

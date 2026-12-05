@@ -96,6 +96,9 @@ rdModel3* sithModel_Load(const char *pName, int bSkipDefault)
     model = (rdModel3 *)stdHashtbl_Find(sithModel_hashtable, pName);
     if ( model ) {
         //stdPlatform_Printf("OpenJKDF2: %s: Load %s from static jkl.\n", __func__, model_3do_fname); // Added
+        // Added: preload model materials into GPU texture cache
+        if ( !(sithWorld_g_pLastLoadedWorld->level_type_maybe & 1) )
+            rdModel3_PreloadMaterials(model);
         return model;
     }
 
@@ -123,6 +126,10 @@ rdModel3* sithModel_Load(const char *pName, int bSkipDefault)
     
     stdHashtbl_Add(sithModel_hashtable, model->filename, model);
     sithWorld_g_pLastLoadedWorld->numModels += 1;
+
+    // Added: preload model materials into GPU texture cache
+    if ( !(sithWorld_g_pLastLoadedWorld->level_type_maybe & 1) )
+        rdModel3_PreloadMaterials(model);
 
     return model;
 }

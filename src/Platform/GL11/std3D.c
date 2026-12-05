@@ -405,6 +405,7 @@ static inline uint8_t std3D_Expand6(uint8_t v6) { return (uint8_t)((v6 * 259 + 3
 int std3D_AddToTextureCache(tVBuffer* vbuf, rdDDrawSurface* texture, int is_alpha_tex, int no_alpha)
 {
     if (Main_bHeadless) return 1;
+    if (!std3D_bHasInitted) return 0;
     if (!vbuf || !texture) return 1;
     if (texture->texture_loaded) return 1;
 

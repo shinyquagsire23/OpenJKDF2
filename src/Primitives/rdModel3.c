@@ -26,6 +26,12 @@
 #include "Engine/rdColormap.h"
 #include "Primitives/rdPrimit3.h"
 #include "Primitives/rdDebug.h"
+#if defined(SDL2_RENDER) && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+#include "Engine/rdMaterial.h"
+#include "Platform/std3D.h"
+extern int jkPlayer_bEnableTexturePrecache;
+extern int jkGuiBuildMulti_bRendering;
+#endif
 
 model3Loader_t rdModel3_RegisterLoader(model3Loader_t pfFunc)
 {
@@ -1877,6 +1883,72 @@ int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
     return 1;
 }
 
+// Added: Upload a model's already-loaded MATs into the GPU texture cache so
+// high-detail 3DOs (such as multiplayer player skins) don't hitch on the
+// first frame they enter view.
+void rdModel3_PreloadMaterials(rdModel3 *pModel3) {
+#if defined(SDL2_RENDER) && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+    if (!pModel3 || !pModel3->aMaterials) {
+        return;
+    }
+    if (!jkPlayer_bEnableTexturePrecache || jkGuiBuildMulti_bRendering) {
+        return;
+    }
+    if (!std3D_IsReady()) {
+        return;
+    }
+#ifdef RDRASTER_SOFTWARE_RENDERER
+    if (rdroid_bSoftwareRenderer) {
+        return;
+    }
+#endif
+
+    for (uint32_t i = 0; i < pModel3->sizeMaterials; i++)
+    {
+        rdMaterial *pMat = pModel3->aMaterials[i];
+        if (!pMat) {
+            continue;
+        }
+
+        uint32_t numTexinfo = pMat->num_texinfo;
+        if (numTexinfo > RDMATERIAL_MAX_TEXINFOS) {
+            numTexinfo = RDMATERIAL_MAX_TEXINFOS;
+        }
+
+        for (uint32_t cel = 0; cel < numTexinfo; cel++)
+        {
+            rdTexinfo *pTexinfo = pMat->texinfos[cel];
+            if (!pTexinfo || (pTexinfo->header.texture_type & 8) == 0 || !pTexinfo->texture_ptr) {
+                continue;
+            }
+
+            rdTexture *pTex = pTexinfo->texture_ptr;
+            uint32_t numMips = pTex->num_mipmaps;
+            if (numMips > 4) {
+                numMips = 4;
+            }
+
+            for (uint32_t mip = 0; mip < numMips; mip++)
+            {
+                if (!pTex->texture_struct[mip]) {
+                    continue;
+                }
+                if (pTex->alphaMats[mip].texture_loaded) {
+                    continue;
+                }
+                // The GL cache can return success without a slot when it is full.
+                if (!rdMaterial_AddToTextureCache(pMat, pTex, (int)mip, 0, (int)cel)
+                    || !pTex->alphaMats[mip].texture_loaded) {
+                    return;
+                }
+            }
+        }
+    }
+#else
+    (void)pModel3;
+#endif
+}
+
 // Added: Data preloading
 void rdModel3_EnsureMaterialData(rdThing *pRdThing) {
     rdModel3* pModel3 = NULL;
@@ -1889,8 +1961,9 @@ void rdModel3_EnsureMaterialData(rdThing *pRdThing) {
         return;
     }
 
-    for (int i = 0; i < pModel3->sizeMaterials; i++)
+    for (uint32_t i = 0; i < pModel3->sizeMaterials; i++)
     {
         rdMaterial_EnsureData(pModel3->aMaterials[i]);
     }
+    rdModel3_PreloadMaterials(pModel3);
 }
