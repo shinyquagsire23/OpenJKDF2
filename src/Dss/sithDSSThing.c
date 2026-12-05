@@ -19,7 +19,7 @@
 #include "Devices/sithComm.h"
 #include "stdPlatform.h"
 #include "jk.h"
-#include "sithDSSSoundIdentity.h"
+#include "sithDSSSoundIdentity.h" // Added: multiplayer sound filename resolver
 
 void sithDSSThing_Pos(SithThing *pThing, int toID, int dpFlags)
 {
@@ -321,7 +321,7 @@ void sithDSSThing_PlaySound(SithThing *pThing, rdVector3 *pPos, sithSound *hSnd,
     }
     NETMSG_PUSHU32(guid);
     
-    NETMSG_PUSHSTR(hSnd->sound_fname, 32);
+    NETMSG_PUSHSTR(hSnd->sound_fname, 32); // Added: append sound filename for cross-peer resolution
     NETMSG_END(DSS_PLAYSOUND);
     
     sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, idTo, outstream, 0);
@@ -336,6 +336,7 @@ int sithDSSThing_ProcessPlaySound(SithMessage *pMsg)
     int flags = NETMSG_POPU32();
     flex32_t volume = NETMSG_POPF32();
     flex32_t a5 = NETMSG_POPF32();
+    // Added: resolve appended sound filename when present
     unsigned int soundIdx = NETMSG_POPU16();
     unsigned int legacySize = 18 + ((flags & SITHSOUNDFLAG_FOLLOWSTHING) ? 4 : ((flags & SITHSOUNDFLAG_ABSOLUTE) ? 12 : 0));
     sithSound* sound = sithDSSSound_Resolve(pMsg, legacySize, soundIdx);
@@ -630,12 +631,12 @@ void sithDSSThing_Fire(SithThing *pWeapon, SithThing *pProjectile, rdVector3 *pF
     NETMSG_PUSHS32(thingId);
 
     if (idk == 0 || !Main_bMotsCompat) {
-        NETMSG_PUSHSTR(pFireSound ? pFireSound->sound_fname : "", 32);
+        NETMSG_PUSHSTR(pFireSound ? pFireSound->sound_fname : "", 32); // Added: append sound filename
         NETMSG_END(DSS_FIREPROJECTILE);
     }
     else if (Main_bMotsCompat) {
         NETMSG_PUSHS32(idk);
-        NETMSG_PUSHSTR(pFireSound ? pFireSound->sound_fname : "", 32);
+        NETMSG_PUSHSTR(pFireSound ? pFireSound->sound_fname : "", 32); // Added: append sound filename
         NETMSG_END(DSS_MOTS_NEW_2);
     }
 
@@ -668,6 +669,7 @@ int sithDSSThing_ProcessFire(SithMessage *pMsg)
         int16_t scaleFlags = NETMSG_POPS16();
         int16_t templateIdx = NETMSG_POPS16();
         SithThing* pCreateThingTemplate = sithDSSThing_GetFireTemplate(templateIdx, scaleFlags);
+        // Added: resolve appended sound filename when present
         unsigned int soundIdx = NETMSG_POPU16();
         sithSound* pSound = sithDSSSound_Resolve(pMsg, 48, soundIdx);
         int anim = NETMSG_POPS16();
@@ -707,6 +709,7 @@ int sithDSSThing_ProcessMOTSNew2(SithMessage *msg)
     {
         int16_t scaleFlags = NETMSG_POPS16();
         SithThing* pCreateThingTemplate = sithDSSThing_GetFireTemplate(NETMSG_POPS16(), scaleFlags);
+        // Added: resolve appended sound filename when present
         unsigned int soundIdx = NETMSG_POPU16();
         sithSound* pSound = sithDSSSound_Resolve(msg, 52, soundIdx);
         int anim = NETMSG_POPS16();
