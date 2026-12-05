@@ -277,7 +277,7 @@ int jkGame_Update()
     // the whole frame in software). DrawPov itself calls std3D_ClearZBuffer + RD_ZBUFFER_READ_WRITE
     // (which now also clears the software depth buffer), so the weapon draws in front of the world.
 #ifdef OPENJKDF2_ENABLE_CAPTURE
-    if (!stdCapture_IsActive())
+    if (!stdCapture_IsActive()) // Added: omit POV weapon during capture
 #endif
     jkPlayer_DrawPov();
     if (rdsw_bActive)
@@ -296,7 +296,7 @@ int jkGame_Update()
     }
 #else
 #ifdef OPENJKDF2_ENABLE_CAPTURE
-    if (!stdCapture_IsActive())
+    if (!stdCapture_IsActive()) // Added: omit POV weapon during capture
 #endif
     jkPlayer_DrawPov();
 #endif
@@ -419,7 +419,7 @@ int jkGame_Update()
     std3D_DrawMenu();
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) && !defined(RENDER_GL11)
 #ifdef OPENJKDF2_ENABLE_CAPTURE
-    Window_RenderProbeGameplayFrame();
+    Window_RenderProbeGameplayFrame(); // Added: capture render probe frame
 #endif
 #endif
     rdFinishFrame();

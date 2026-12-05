@@ -501,7 +501,7 @@ void sithDrawScene()
         //sithCamera_g_pCurCamera->rdCamera.aspectRatio += 0.01;
         sithCamera_Update(sithCamera_g_pCurCamera);
 #ifdef OPENJKDF2_ENABLE_CAPTURE
-        stdCapture_ApplyCamera();
+        stdCapture_ApplyCamera(); // Added: apply capture camera override
 #endif
         sithCamera_RenderScene();
     }

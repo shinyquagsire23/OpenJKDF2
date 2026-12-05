@@ -107,6 +107,7 @@ tVBuffer *jkGuiDialog_sub_416900()
 int jkGuiDialog_OkCancelDialog(char16_t *stringA, char16_t *stringB)
 {
 #ifdef OPENJKDF2_ENABLE_CAPTURE
+    // Added: fail fast on unexpected confirmation dialogs during capture/render probe
     if (Window_bRenderProbe) {
         char detail[1024]; stdString_WcharToChar(detail, stringB, sizeof(detail)-1); detail[sizeof(detail)-1] = 0;
         fprintf(stderr, "RENDERPROBE_FAILED unexpected game confirmation: %s\n", detail); exit(5);
@@ -164,6 +165,7 @@ int jkGuiDialog_OkCancelDialog(char16_t *stringA, char16_t *stringB)
 void jkGuiDialog_ErrorDialog(char16_t *stringA, char16_t *stringB)
 {
 #ifdef OPENJKDF2_ENABLE_CAPTURE
+    // Added: fail fast on game error dialogs during capture/render probe
     if (Window_bRenderProbe) {
         char detail[1024]; stdString_WcharToChar(detail, stringB, sizeof(detail)-1); detail[sizeof(detail)-1] = 0;
         fprintf(stderr, "RENDERPROBE_FAILED game error: %s\n", detail); exit(5);
