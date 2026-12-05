@@ -1018,7 +1018,7 @@ void jkPlayer_DrawPov()
 
         flex_t ambLight = stdMath_Clamp(sithCamera_g_pCurCamera->sector->extraLight + sithCamera_g_pCurCamera->sector->ambientLight, 0.0, 1.0);
 #ifdef JKM_LIGHTING
-        // Added: with the baked light of the floor the player stands on, as the player is lit
+        // Added: apply baked 3DO floor lighting to the POV weapon to match the player
         ambLight = sithArchLighting_ThingAmbient(playerThings[playerThingIdx].actorThing, ambLight);
 #endif
 

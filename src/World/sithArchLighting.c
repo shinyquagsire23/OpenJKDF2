@@ -144,13 +144,12 @@ int sithArchLighting_ParseSection(SithWorld *pWorld, int unk)
     return 1;
 }
 
-// Added: light for players, weapons and pickups from the level's own baked light.
-// Things that are not architecture take only their sector's flat ambient light as the least light
-// they get. A JK level built from 3DO architecture that ships its own baked light (ARCHLIGHTING), such
-// as a JO/JA import, can be one sector for the whole map, so everything not baked sat at that one value
-// (dark even in full sun). Here the upward faces of the baked architecture are sampled once onto a grid
-// (height and baked light per cell), and a thing takes the light of the floor right below it, blended
-// between neighbouring cells, whenever that is more than its sector's own ambient light.
+// Added: sample baked 3DO architecture lighting for players, weapons, and pickups.
+// Non-architecture things normally use their sector's flat ambient light as a floor.
+// In levels built from 3DO architecture with ARCHLIGHTING (such as JO/JA imports), the whole map
+// may be a single sector, leaving dynamic things dark even in bright areas. This samples upward-facing
+// baked architecture faces onto a 2D height/light grid once per level and bilinearly interpolates the
+// floor light below each thing, using it whenever it is brighter than the sector ambient.
 
 typedef struct sithArchLighting_GridEntry
 {
@@ -164,15 +163,15 @@ static flex_t sithArchLighting_gridX0, sithArchLighting_gridY0, sithArchLighting
 static int sithArchLighting_gridW, sithArchLighting_gridH;
 static int* sithArchLighting_aGridStart = NULL;             // gridW * gridH + 1 offsets
 static sithArchLighting_GridEntry* sithArchLighting_aGrid = NULL;
-// build-time list: (cell, entry)
+// Build-time scratch arrays for (cell, entry) pairs
 static int* sithArchLighting_aTmpCell = NULL;
 static sithArchLighting_GridEntry* sithArchLighting_aTmpEntry = NULL;
 static int sithArchLighting_numTmp = 0, sithArchLighting_sizeTmp = 0;
 
 #define SITHARCHLIGHTING_MAX_FACE_VERTS (32)
 #define SITHARCHLIGHTING_MAX_CELLS (4 * 1024 * 1024)
-#define SITHARCHLIGHTING_ABOVE (0.05)    // a floor up to this far above a thing's centre still counts (slopes, steps)
-#define SITHARCHLIGHTING_BELOW (2.0)     // and down to this far below it (a jump)
+#define SITHARCHLIGHTING_ABOVE (0.05)    // Max height above a thing's center to sample a floor (handles slopes and steps)
+#define SITHARCHLIGHTING_BELOW (2.0)     // Max distance below a thing's center to sample a floor (handles jumping)
 
 static void sithArchLighting_FreeGrid(void)
 {
@@ -208,7 +207,7 @@ static int sithArchLighting_AddTmp(int cell, flex_t z, flex_t light)
     return 1;
 }
 
-// Calls fn for every upward, drawn, solid face of the level's static baked architecture, in world space.
+// Calls fn in world space for each upward-facing opaque face of static baked architecture.
 typedef int (*sithArchLighting_FaceFn)(const rdVector3* aPos, const flex_t* aLight, int numVerts);
 static int sithArchLighting_ForEachFloorFace(SithWorld* pWorld, sithArchLighting_FaceFn fn)
 {
@@ -234,7 +233,7 @@ static int sithArchLighting_ForEachFloorFace(SithWorld* pWorld, sithArchLighting
             sithArchLightMesh* pLight = &pArch->aMeshes[j];
             if (!pMesh->faces || !pMesh->aVertices || !pLight->aMono || pLight->numVertices < pMesh->numVertices)
                 continue;
-            // only meshes drawn where the model is (no hierarchy offset or turn)
+            // Skip meshes with hierarchy offsets, rotations, or pivots.
             int bMoved = 0;
             for (uint32_t n = 0; n < pModel->numHNodes && pModel->aHierarchyNodes; n++)
             {
@@ -305,7 +304,7 @@ static int sithArchLighting_CellOf(flex_t x, flex_t y)
     return cy * sithArchLighting_gridW + cx;
 }
 
-// every cell centre inside the face gets the face's height and blended light there
+// Sample the face's interpolated height and light at every grid cell center inside the face.
 static int sithArchLighting_RasterFace(const rdVector3* aPos, const flex_t* aLight, int numVerts)
 {
     flex_t minX = aPos[0].x, maxX = aPos[0].x, minY = aPos[0].y, maxY = aPos[0].y;
@@ -353,7 +352,7 @@ static int sithArchLighting_RasterFace(const rdVector3* aPos, const flex_t* aLig
     }
     if (!numAdded)
     {
-        // smaller than a cell (a step, a ledge): one entry at its middle
+        // If the face is smaller than one grid cell (such as a step or ledge), add a single sample at its centroid.
         rdVector3 mid = {0, 0, 0};
         flex_t l = 0.0;
         for (int v = 0; v < numVerts; v++)
@@ -397,7 +396,7 @@ static void sithArchLighting_BuildGrid(SithWorld* pWorld)
         return;
     }
 
-    // counting sort of the entries into their cells
+    // Group the temporary samples into contiguous per-cell ranges using a counting sort.
     int numCells = sithArchLighting_gridW * sithArchLighting_gridH;
     sithArchLighting_aGridStart = (int*)SITH_ALLOC((numCells + 1) * sizeof(int));
     sithArchLighting_aGrid = (sithArchLighting_GridEntry*)SITH_ALLOC(sithArchLighting_numTmp * sizeof(sithArchLighting_GridEntry));
@@ -439,7 +438,7 @@ flex_t sithArchLighting_ThingAmbient(SithThing* pThing, flex_t ambient)
     SithWorld* pWorld = sithWorld_g_pCurrentWorld;
     if (Main_bMotsCompat || !pThing || !pWorld || !pWorld->aArchlights || pWorld->numArchLights <= 0)
         return ambient;
-    if (pThing->archlightIdx >= 0) // the architecture itself carries its light already
+    if (pThing->archlightIdx >= 0) // Baked architecture already has its own vertex lighting
         return ambient;
     if (sithArchLighting_pGridWorld != pWorld || !sithArchLighting_gridState)
         sithArchLighting_BuildGrid(pWorld);

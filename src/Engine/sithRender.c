@@ -2770,9 +2770,7 @@ void sithRender_RenderThings()
                 {
                     // Allow aThings to peek their light around corners w/o screwing with frustums
 #ifdef QOL_IMPROVEMENTS
-                    // Added: in a level with baked light on its 3DO architecture, a thing that is not part
-                    // of it (a player, a pickup) takes the baked light of the floor where it stands
-                    // when that is more than its sector's flat ambient light.
+                    // Added: sample baked 3DO floor lighting for non-architecture things when brighter than sector ambient
                     flex_t thingAmbient = a2;
 #ifdef JKM_LIGHTING
                     if (!sithRender_lightingIRMode)
