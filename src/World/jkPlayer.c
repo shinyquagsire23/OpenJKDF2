@@ -1020,7 +1020,7 @@ void jkPlayer_DrawPov()
 #endif
 
         flex_t ambLight = stdMath_Clamp(sithCamera_g_pCurCamera->sector->extraLight + sithCamera_g_pCurCamera->sector->ambientLight, 0.0, 1.0);
-#ifdef JKM_LIGHTING
+#if defined(JKM_LIGHTING) && !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
         // Added: apply baked 3DO floor lighting to the POV weapon to match the player
         ambLight = sithArchLighting_ThingAmbient(playerThings[playerThingIdx].actorThing, ambLight);
 #endif

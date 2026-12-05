@@ -5,6 +5,7 @@
 #include "jk.h"
 #include "globals.h"
 #include "General/stdConffile.h"
+#if !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
 #include "Main/Main.h"
 #include "Primitives/rdMatrix.h"
 #include "Primitives/rdModel3.h"
@@ -13,14 +14,19 @@
 #include "Primitives/rdVector.h"
 #include "World/sithWorld.h"
 #include <math.h>
+#endif
 
 #ifdef JKM_LIGHTING
 
+#if !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
 static void sithArchLighting_FreeGrid(void);
+#endif
 
 void sithArchLighting_Free(SithWorld* pWorld)
 {
+#if !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
     sithArchLighting_FreeGrid(); // Added
+#endif
     if (pWorld->aArchlights)
     {
         for (int i = 0; i < pWorld->numArchLights; i++) 
@@ -144,6 +150,7 @@ int sithArchLighting_ParseSection(SithWorld *pWorld, int unk)
     return 1;
 }
 
+#if !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
 // Added: sample baked 3DO architecture lighting for players, weapons, and pickups.
 // Non-architecture things normally use their sector's flat ambient light as a floor.
 // In levels built from 3DO architecture with ARCHLIGHTING (such as JO/JA imports), the whole map
@@ -480,5 +487,6 @@ flex_t sithArchLighting_ThingAmbient(SithThing* pThing, flex_t ambient)
     flex_t light = stdMath_Clamp((flex_t)(sum / wsum), 0.0, 1.0);
     return light > ambient ? light : ambient;
 }
+#endif // !TARGET_RETRO_HOMEBREW && !RENDER_GL11
 
 #endif // JKM_LIGHTING
