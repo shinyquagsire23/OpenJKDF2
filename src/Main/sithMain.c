@@ -333,13 +333,11 @@ int sithUpdate()
             uint32_t wholeFramesToApply = (uint32_t)(float)round((float)framesToApply);
             sithTime_physicsRolloverFrames = rolloverCombine - (((flex_d_t)wholeFramesToApply) * DELTA_PHYSTICK_FPS);
 
+            // Added: align stepped msec/sec clocks before input callbacks create deadlines
             uint32_t tmp6 = sithTime_g_msecGameTime;
             flex32_t secGameTimeBeforeSteps = sithTime_g_secGameTime;
             if (wholeFramesToApply != 0)
             {
-                // Input creates weapon/bin deadlines. Use the first simulated
-                // timestamp before those callbacks, then keep both clocks on
-                // that timeline. Frames with no step retain their outer time.
                 sithTime_g_msecGameTime -= sithTime_g_frameTime;
                 sithTime_g_secGameTime = (flex32_t)sithTime_g_msecGameTime * 0.001;
             }
@@ -392,14 +390,14 @@ int sithUpdate()
                 // COG scripts will sleep for periods of time based on sithTime_g_msecGameTime,
                 // so we have to emulate the current time as well
                 sithTime_g_msecGameTime += sithTime_g_frameTime;
-                sithTime_g_secGameTime = (flex32_t)sithTime_g_msecGameTime * 0.001;
+                sithTime_g_secGameTime = (flex32_t)sithTime_g_msecGameTime * 0.001; // Added: keep secGameTime in sync with stepped msecGameTime
             }
 
             sithTime_g_frameTimeFlex = tmp;
             sithTime_g_frameTime = tmp2;
             sithTime_g_fps = tmp3;
             sithTime_g_msecGameTime = tmp6;
-            sithTime_g_secGameTime = secGameTimeBeforeSteps;
+            sithTime_g_secGameTime = secGameTimeBeforeSteps; // Added: restore secGameTime after stepped physics
             //stdControl_updateKHz = tmp4;
             //stdControl_updateHz = tmp5;
         }
