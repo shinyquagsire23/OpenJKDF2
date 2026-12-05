@@ -25,7 +25,8 @@ static int stdFont_CopyGlyph(
 
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
 
-// Added: PNG font replacement - construct optional PNG atlas filename.
+// Added: PNG font replacement - construct optional PNG atlas
+// using the original logical SFT resource path.
 static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
 {
     if (!font || !font->pBitmap || !fpath)
@@ -36,38 +37,30 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
         return;
 
     char pngPath[256];
-    const char* filename = fpath;
+    size_t len = strlen(fpath);
 
-    // Added: PNG font replacement - locate filename after final separator.
-    for (const char* p = fpath; *p; p++)
+    if (len < 5 || len >= sizeof(pngPath))
+        return;
+
+    // Added: PNG resource priority support - preserve the original
+    // resource directory and replace only the file extension.
+    const char* extension = fpath + len - 4;
+
+    if (extension[0] != '.' ||
+        (extension[1] != 's' && extension[1] != 'S') ||
+        (extension[2] != 'f' && extension[2] != 'F') ||
+        (extension[3] != 't' && extension[3] != 'T'))
     {
-        if (*p == '\\' || *p == '/')
-            filename = p + 1;
+        return;
     }
 
-    // Added: PNG font replacement - copy filename without .sft extension.
-    size_t len = strlen(filename);
+    memcpy(pngPath, fpath, len + 1);
+    memcpy(pngPath + len - 4, ".png", 5);
 
-    if (len < 5 || len >= 200)
-        return;
-
-    if (strcmp(filename + len - 4, ".sft") != 0)
-        return;
-
-    char baseName[200];
-    memcpy(baseName, filename, len - 4);
-    baseName[len - 4] = '\0';
-
-    // Added: PNG font replacement - construct resource path.
-    stdString_snprintf(
-        pngPath,
-        sizeof(pngPath),
-        "RESOURCE/ui/sft/%s.png",
-        baseName
-    );
-
-    // Added: PNG font replacement - associate PNG with original SFT bitmap.
+    // Added: PNG resource priority support - retain both logical
+    // resource paths for validation and texture upload.
     std3D_RegisterPngFontAtlas(
+        fpath,
         pngPath,
         font->pBitmap->mipSurfaces[0],
         font->pBitmap->mipSurfaces[0]->format.width,

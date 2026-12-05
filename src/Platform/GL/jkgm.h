@@ -18,6 +18,17 @@ bool jkgm_loadPngImage(
     int flip_bgr
 );
 
+// Added: PNG resource priority support.
+bool jkgm_loadPngResource(
+    const char* originalPath,
+    const char* replacementPath,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    unsigned char** outData,
+    int flip_bgr
+);
+
 void* jkgm_alloc_aligned(size_t amt);
 void jkgm_aligned_free(void* p);
 

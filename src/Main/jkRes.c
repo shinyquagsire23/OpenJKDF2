@@ -473,7 +473,13 @@ LABEL_39:
     return 0;
 }
 
-stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
+// Added: PNG resource priority support - optionally report the
+// search priority of the successfully opened resource.
+static stdFile_t jkRes_FileOpenWithPriority(
+    const char* fpath,
+    const char* mode,
+    int* outPriority
+)
 {
     unsigned int resIdx; // edi
     int v6; // esi
@@ -488,6 +494,10 @@ stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
     Gob **v17; // [esp+10h] [ebp-Ch]
     unsigned int v18; // [esp+14h] [ebp-8h]
     int v19; // [esp+18h] [ebp-4h]
+
+    // Added: PNG resource priority support - initialize as not found.
+    if (outPriority)
+        *outPriority = -1;
 
     resIdx = 0;
     for (resIdx = 0; resIdx < 32; resIdx++)
@@ -511,6 +521,10 @@ stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
         stdString_SafeStrCopy(jkRes_aFiles[resIdx].fpath, fpath, 128);
         jkRes_aFiles[resIdx].bOpened = 1;
         v6 = 1;
+
+        // Added: PNG resource priority support - executable root.
+        if (outPriority)
+            *outPriority = 0;
     }
     else
 #endif
@@ -527,11 +541,21 @@ stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
             if ( v12 )
             {
                 v13 = resIdx;
+                // Added: PNG resource priority support - release the previous
+                // resource handle when a later loose directory overrides it.
+                if (outPriority && v6)
+                {
+                    jkRes_FileClose((stdFile_t)(resIdx + 1));
+                }
                 jkRes_aFiles[v13].useLowLevel = 1;
                 jkRes_aFiles[v13].fsHandle = v12;
                 stdString_SafeStrCopy(jkRes_aFiles[resIdx].fpath, jkRes_idkGobPath, 128);
                 jkRes_aFiles[resIdx].bOpened = 1;
                 v6 = 1;
+                // Added: PNG resource priority support - later loose directories
+                // override earlier directories and GOB archives.
+                if (outPriority)
+                    *outPriority = 5 - v19;
             }
 
             // Try in the GOB itself
@@ -551,6 +575,13 @@ stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
                         stdString_SafeStrCopy(jkRes_aFiles[resIdx].fpath, fpath, 128);
                         jkRes_aFiles[resIdx].bOpened = 1;
                         v6 = 1;
+                        // Added: PNG resource priority support - earlier GOB archives
+                        // take precedence over later archives.
+                        if (outPriority)
+                        {
+                            *outPriority =
+                                6 + v19 * STDGOB_MAX_GOBS + v18;
+                        }
                     }
                 }
             }
@@ -564,6 +595,56 @@ stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
         return (stdFile_t)0;
     }
     return (stdFile_t)(resIdx + 1);
+}
+
+stdFile_t jkRes_FileOpen(const char* fpath, const char* mode)
+{
+    return jkRes_FileOpenWithPriority(fpath, mode, NULL);
+}
+
+// Added: PNG resource priority support - open replacement artwork
+// only when it has equal or higher priority than the original.
+stdFile_t jkRes_OpenReplacement(
+    const char* originalPath,
+    const char* replacementPath
+)
+{
+    if (!originalPath || !replacementPath)
+        return (stdFile_t)0;
+
+    int originalPriority = -1;
+    int replacementPriority = -1;
+
+    stdFile_t original = jkRes_FileOpenWithPriority(
+        originalPath,
+        "rb",
+        &originalPriority
+    );
+
+    if (!original)
+        return (stdFile_t)0;
+
+    jkRes_FileClose(original);
+
+    stdFile_t replacement = jkRes_FileOpenWithPriority(
+        replacementPath,
+        "rb",
+        &replacementPriority
+    );
+
+    if (!replacement)
+        return (stdFile_t)0;
+
+    // Added: Preserve higher-priority original artwork.
+    if (originalPriority < 0 ||
+        replacementPriority < 0 ||
+        replacementPriority > originalPriority)
+    {
+        jkRes_FileClose(replacement);
+        return (stdFile_t)0;
+    }
+
+    return replacement;
 }
 
 int jkRes_FileClose(stdFile_t fd)
