@@ -1,6 +1,7 @@
 #include "jkControl.h"
 
 #include "Devices/sithControl.h"
+#include "Devices/sithSoundMixer.h" // Added: resume music on quickload from death
 #include "Gameplay/sithOverlayMap.h"
 #include "Engine/sithCamera.h"
 #include "Dss/sithGamesave.h"
@@ -80,6 +81,27 @@ int jkControl_HandleHudKeys(SithThing *player, flex_t b)
                 sithGamesave_Save("quicksave.jks", 1, 0, a4);
                 sithConsole_PrintWString(jkStrings_GetUniStringWithFallback("GUI_SLGAMEQUICKSAVED"));
             }
+#ifdef QOL_IMPROVEMENTS
+            // Added: quickload key (reloads quicksave.jks in singleplayer, including on death)
+            sithControl_GetKey(INPUT_FUNC_GAMELOAD, &v15);
+            if (v15 && sithThing_MotsTick(0xe, 0, 2.0))
+            {
+                if (sithGamesave_Restore("quicksave.jks", 0, 0))
+                {
+                    sithSoundMixer_ResumeMusic(1);
+                    if (player->flags & SITH_TF_DEAD)
+                    {
+                        player->type = SITH_THING_PLAYER;
+                        player->msecLifeLeft = 0;
+                    }
+                    sithConsole_PrintWString(jkStrings_GetUniStringWithFallback("GUIEXT_GAME_QUICKLOADED"));
+                }
+                else
+                {
+                    sithConsole_PrintWString(jkStrings_GetUniStringWithFallback("GUIEXT_NO_QUICKSAVE"));
+                }
+            }
+#endif
         }
 
         sithControl_GetKey(INPUT_FUNC_CAMERAMODE, &v15);

@@ -182,6 +182,7 @@ static const char *sithControl_aFunctionStrs[INPUT_FUNC_MAX+1] =
     "ACTIVATE31",
 #ifdef QOL_IMPROVEMENTS
     "USELASTSELECTED", // Common button for both items and force power usage for controllers
+    "GAMELOAD", // Added: quickload key
 #endif // QOL_IMPROVEMENTS
     "INPUT_FUNC_MAX"
 };
@@ -347,6 +348,7 @@ void sithControl_RegisterControlFunctions()
         sithControl_inputFuncToControlType[INPUT_FUNC_DEBUG] = 4 | 1;
 #ifdef QOL_IMPROVEMENTS
     sithControl_inputFuncToControlType[INPUT_FUNC_USELASTSELECTED] = 4 | 1;
+    sithControl_inputFuncToControlType[INPUT_FUNC_GAMELOAD] = 4 | 1; // Added: quickload key
 #endif
 }
 
@@ -688,7 +690,7 @@ int sithControl_ReadConf()
         {
             v0 = _atoi(stdConffile_g_entry.aArgs[1].value);
             v1 = v0;
-            if ( v0 <= 0x4A && (sithControl_inputFuncToControlType[v0] & 1) != 0 && _sscanf(stdConffile_g_entry.aArgs[3].value, "%x", &v19) == 1 )
+            if ( v0 < INPUT_FUNC_MAX && (sithControl_inputFuncToControlType[v0] & 1) != 0 && _sscanf(stdConffile_g_entry.aArgs[3].value, "%x", &v19) == 1 ) // Added: was v0 <= 0x4A
             {
                 dxKeyNum = _atoi(stdConffile_g_entry.aArgs[2].value);
                 dxKeyNum_ = dxKeyNum;
@@ -766,6 +768,11 @@ LABEL_30:
         }
     }
     sithControl_FixNumpadTurn(); // Added
+#ifdef QOL_IMPROVEMENTS
+    // Added: bind F10 to quickload for existing profiles if unbound and F10 is free
+    if (!sithControl_aInputFuncToKeyinfo[INPUT_FUNC_GAMELOAD].numEntries && !sithControl_IsKeyBound(DIK_F10))
+        sithControl_BindControl(INPUT_FUNC_GAMELOAD, DIK_F10, 0);
+#endif
     return 1;
 }
 
@@ -2012,6 +2019,9 @@ void sithControl_RegisterKeyboardBindings()
     sithControl_BindControl(INPUT_FUNC_SELECT8, DIK_8, 0);
     sithControl_BindControl(INPUT_FUNC_SELECT9, DIK_9, 0);
     sithControl_BindControl(INPUT_FUNC_GAMESAVE, DIK_F9, 0);
+#ifdef QOL_IMPROVEMENTS
+    sithControl_BindControl(INPUT_FUNC_GAMELOAD, DIK_F10, 0); // Added: quickload key
+#endif
     sithControl_BindControl(INPUT_FUNC_NEXTINV, DIK_R, 0);
     sithControl_BindControl(INPUT_FUNC_NEXTINV, DIK_RBRACKET, 0);
     sithControl_BindControl(INPUT_FUNC_PREVINV, DIK_LBRACKET, 0);

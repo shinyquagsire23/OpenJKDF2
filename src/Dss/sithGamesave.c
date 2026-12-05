@@ -246,6 +246,7 @@ int sithGamesave_RestoreFile(char *fpath)
     }
 #endif
 
+    int bHadOpenWorld = 0; // Added: track in-game cross-map restore to suppress HUD section-load spam
     if ( sithWorld_g_pCurrentWorld )
     {
         if ( !_strcmp(SrcStr, sithWorld_g_pCurrentWorld->map_jkl_fname) )
@@ -253,9 +254,17 @@ int sithGamesave_RestoreFile(char *fpath)
             sithWorld_ResetGeoresource(sithWorld_g_pCurrentWorld);
             goto LABEL_11;
         }
+        bHadOpenWorld = 1;
         sithClose();
     }
-    if ( !sithOpenNormal(SrcStr) )
+    // Added: suppress HUD console spam from sithWorld_Load section timing prints on cross-map quickload
+    DebugConsolePrintFunc_t savedPrintFn = DebugGui_fnPrint;
+    if ( bHadOpenWorld )
+        DebugGui_fnPrint = NULL;
+    int opened = sithOpenNormal(SrcStr);
+    if ( bHadOpenWorld )
+        DebugGui_fnPrint = savedPrintFn;
+    if ( !opened )
     {
         goto load_fail;
     }

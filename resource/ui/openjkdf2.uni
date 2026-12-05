@@ -1,4 +1,4 @@
-MSGS 117          # <--- DON'T FORGET TO UPDATE THIS COUNT
+MSGS 123          # <--- DON'T FORGET TO UPDATE THIS COUNT
 
 #  "<key>"     <unused number>   "<string>"
 
@@ -179,6 +179,10 @@ MSGS 117          # <--- DON'T FORGET TO UPDATE THIS COUNT
    "GAMERECORD"      0 "Game Record"
    "DEBUG"           0 "Debug"
    "USELASTSELECTED" 0 "Use Selected Skill/Item"
+   "GAMELOAD"        0 "Quick Load"
+
+   "GUIEXT_GAME_QUICKLOADED" 0 "Game Quickloaded"
+   "GUIEXT_NO_QUICKSAVE"     0 "No quicksave found."
 
 
 END
