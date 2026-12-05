@@ -4,6 +4,9 @@
 #include "types.h"
 #include "globals.h"
 
+// Added: Exact high-byte tag for networked startup/static shots. Preserve the original low byte.
+#define SITH_FIRE_SYNC_STATIC_TEMPLATE 0x4000
+
 #define sithWeapon_InitDefaults_ADDR (0x004D3430)
 #define sithWeapon_Startup_ADDR (0x004D34B0)
 #define sithWeapon_Update_ADDR (0x004D3530)
