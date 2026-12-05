@@ -105,7 +105,7 @@ static int stdFileUtil_PrepareSearchDirectory(const char* pPath, size_t pathSize
     if (!pPath || !pOut || !outSize || !ppExtension) return 0;
     pOut[0] = 0;
     *ppExtension = NULL;
-    pEnd = memchr(pPath, 0, pathSize);
+    pEnd = (const char*)memchr(pPath, 0, pathSize);
     if (!pEnd) return 0;
     pPattern = pPath;
     for (const char* p = pPath; p < pEnd; ++p) {

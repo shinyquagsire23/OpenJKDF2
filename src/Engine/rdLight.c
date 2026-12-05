@@ -153,7 +153,7 @@ flex_t rdLight_CalcVertexIntensities(rdLight **apLights, rdVector3 *aLightPos,
         vertexIter = aVertices;
         for (j = 0; j < numVertices; j++)
         {
-            *outLights = idkIter ? *idkIter : 0.0; // Added: allow NULL base intensity for RGB draws
+            *outLights = idkIter ? *idkIter : (flex_t)0.0; // Added: allow NULL base intensity for RGB draws
             meshLightIter = apLights;
             for (i = 0; i < numLights; i++)
             {
@@ -201,7 +201,7 @@ flex_t rdLight_CalcVertexIntensities(rdLight **apLights, rdVector3 *aLightPos,
     for (int vertIdx = 0; vertIdx < numVertices; vertIdx++)
     {
         // Added: allow NULL base intensity for RGB draws (static RGB added separately)
-        *outLights = aVertexColors ? *aVertexColors++ : 0.0;
+        *outLights = aVertexColors ? *aVertexColors++ : (flex_t)0.0;
 
         meshLightIter = apLights;
         aVertexNormal = aLightPos;

@@ -169,6 +169,9 @@ int sithGamesave_RestoreFile(char *fpath)
 
     int bIsOutdatedSave = 0;
     int bIsBinOnly = 0; // Added
+    int bHadOpenWorld = 0; // Added: track in-game cross-map restore to suppress HUD section-load spam
+    DebugConsolePrintFunc_t savedPrintFn = NULL; // Added: saved print callback for cross-map restore
+    int opened = 0; // Added: sithOpenNormal result
 #ifdef TARGET_DREAMCAST
     // Added: slim saves omit per-thing state, so they load like an outdated save
     // -- restore inventory and restart the level. Detected by the fixed slim
@@ -246,7 +249,6 @@ int sithGamesave_RestoreFile(char *fpath)
     }
 #endif
 
-    int bHadOpenWorld = 0; // Added: track in-game cross-map restore to suppress HUD section-load spam
     if ( sithWorld_g_pCurrentWorld )
     {
         if ( !_strcmp(SrcStr, sithWorld_g_pCurrentWorld->map_jkl_fname) )
@@ -258,10 +260,10 @@ int sithGamesave_RestoreFile(char *fpath)
         sithClose();
     }
     // Added: suppress HUD console spam from sithWorld_Load section timing prints on cross-map quickload
-    DebugConsolePrintFunc_t savedPrintFn = DebugGui_fnPrint;
+    savedPrintFn = DebugGui_fnPrint;
     if ( bHadOpenWorld )
         DebugGui_fnPrint = NULL;
-    int opened = sithOpenNormal(SrcStr);
+    opened = sithOpenNormal(SrcStr);
     if ( bHadOpenWorld )
         DebugGui_fnPrint = savedPrintFn;
     if ( !opened )
