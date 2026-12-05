@@ -1637,7 +1637,8 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
             rdModel3_numMeshLights,
             pCurMesh->vertexNormals,
             pCurMesh->aVertices,
-            pCurMesh->vertices_i,
+            // Added: omit scalar base in RGB mode so static RGB isn't contaminated
+            rdGetVertexColorMode() == 1 ? NULL : pCurMesh->vertices_i,
             pCurMesh->vertices_unk,
             pCurMesh->numVertices,
             rdCamera_g_pCurCamera->attenuationMin);

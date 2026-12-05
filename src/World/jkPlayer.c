@@ -970,6 +970,9 @@ void jkPlayer_DrawPov()
     {
         SithThing* player = playerThings[playerThingIdx].actorThing;
 
+        // Added: select mono vertex color mode for POV weapon/saber draws
+        rdSetVertexColorMode(0);
+
         // TODO: I think this explains some weird duplication
 #ifndef QOL_IMPROVEMENTS
         flex_t waggleAmt = (stdMath_Fabs(player->waggle) > 0.02 ? 0.02 : stdMath_Fabs(player->waggle)) * jkPlayer_waggleMag;
