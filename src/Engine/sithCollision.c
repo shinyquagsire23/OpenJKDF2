@@ -691,6 +691,7 @@ flex_t sithCollision_MoveThing(SithThing *pThing, rdVector3 *moveNorm, flex_t mo
             continue;
 
         v11 = sithCollision_MoveThing(v10, moveNorm, moveDist, RAYCAST_40);
+        // Added: record elevator riders and distance moved
         if (numRiders < 16)
         {
             aRiders[numRiders] = v10;
@@ -896,10 +897,7 @@ LABEL_81:
         }
     }
 
-    // Fixed: riders were moved the full distance before their path-moved parent (elevator)
-    // found out it was blocked, e.g. by an actor below it. They sank into it a little every
-    // frame, faster than attached physics lifts them back, until they fell through and were
-    // crushed. Move them back by the distance the parent didn't make.
+    // Added: move blocked elevator riders back by the distance the parent didn't make
     if (v5->moveType == SITH_MT_PATH)
     {
         rdVector_Neg3(&riderDir, moveNorm);
