@@ -1384,8 +1384,10 @@ void rdCache_ResetRenderList()
 }
 
 #ifndef RDCACHE_RENDER_NGONS
+// Added: sort by translucency, 16-bit flag, texture pointer (safe 64-bit cmp), and flags
 static inline int rdCache_TriCmp(const rdTri *a, const rdTri *b)
 {
+    // Added: sort translucent ngons last, safe 64-bit pointer cmp, and group by flags
     if ( (a->flags & 0x200) != (b->flags & 0x200) )
         return (a->flags & 0x200) ? 1 : -1;
 
@@ -1514,7 +1516,7 @@ void rdCache_DrawRenderList()
 #ifndef TARGET_TWL
 #ifndef RDCACHE_RENDER_NGONS
         if ( rdroid_curZBufferMethod == RD_ZBUFFER_READ_WRITE )
-            rdCache_SortNormalTris(rdCache_aHWNormalTris, rdCache_totalNormalTris);
+            rdCache_SortNormalTris(rdCache_aHWNormalTris, rdCache_totalNormalTris); // Added: iterative 3-way quicksort
 #else
         if ( rdroid_curZBufferMethod == RD_ZBUFFER_READ_WRITE )
             _qsort(rdCache_aHWNormalNGons, rdCache_totalNormalNGons, sizeof(rdNGon), rdCache_NGonCompare);
@@ -1560,6 +1562,7 @@ int rdCache_NGonCompare(const void* a_, const void* b_)
     const rdNGon* a = (const rdNGon*)a_;
     const rdNGon* b = (const rdNGon*)b_;
 
+    // Added: sort translucent ngons last, safe 64-bit pointer cmp, and group by flags
     if ( (a->flags & 0x200) != (b->flags & 0x200) )
         return (a->flags & 0x200) ? 1 : -1;
 

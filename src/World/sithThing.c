@@ -1023,7 +1023,7 @@ int sithThing_SetThingModel(SithThing* pThing, rdModel3 *pModel)
     rdThing_NewEntry(v2, pThing);
     rdThing_SetModel3(v2, pModel);
     pThing->renderData.puppet = v4;
-    rdModel3_PreloadMaterials(pModel);
+    rdModel3_PreloadMaterials(pModel); // Added: preload model materials into GPU texture cache
 
     // MOTS added
     if (Main_bMotsCompat)
