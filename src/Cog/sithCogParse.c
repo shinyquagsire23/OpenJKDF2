@@ -35,7 +35,7 @@ void sithCogParse_FreeParseTree()
     {
         SITH_FREE(cogparser_nodes_alloc);
     }
-    // A later COG startup must allocate a fresh parser arena.
+    // Added: clear parser arena pointers so later COG startup reallocates cleanly
     cogparser_nodes_alloc = NULL;
     cogparser_topnode = NULL;
     cogparser_num_nodes = 0;

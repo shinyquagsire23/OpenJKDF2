@@ -38,8 +38,7 @@
 static int32_t sithCog_bInitted = 0;
 
 #ifndef STDHASHTABLE_CRC32_KEYS
-// Normal script keys fit in SithCogScript.aName. Keep longer keys alive for
-// the hash table without changing the retail script layout.
+// Added: keep long COG script hashtable keys alive without changing SithCogScript layout
 typedef struct sithCogLongKey {
     struct sithCogLongKey *next;
     SithCogScript *script;
@@ -408,6 +407,7 @@ void sithCog_Shutdown()
         sithCog_g_pHashtable = 0;
     }
 #ifndef STDHASHTABLE_CRC32_KEYS
+    // Added: free long COG script hashtable keys on shutdown
     while (sithCog_longKeys) {
         sithCogLongKey *key = sithCog_longKeys;
         sithCog_longKeys = key->next;
@@ -653,6 +653,7 @@ sithCog* sithCog_Load(const char *pName)
     {
         cog->idx |= 0x8000;
     }
+    // Added: reuse sithCog_LoadScript so hashtable keys stay valid past stack lifetime
     script = sithCog_LoadScript(pName, 0);
     if (!script)
         return 0;
@@ -1497,6 +1498,7 @@ void sithCog_FreeWorldCogs(SithWorld *pWorld)
 #ifdef STDHASHTABLE_CRC32_KEYS
             stdHashtbl_FreeKeyCrc32(sithCog_g_pHashtable, v4->pathCrc);
 #else
+            // Added: remove long or short COG script key safely on world unload
             sithCogLongKey **link = &sithCog_longKeys;
             while (*link && (*link)->script != v4) link = &(*link)->next;
             if (*link) {
@@ -1622,6 +1624,7 @@ SithCogScript* sithCog_LoadScript(const char *pName, int32_t unk)
     SithCogScript *script = (SithCogScript *)stdHashtbl_Find(sithCog_g_pHashtable, pName);
     if (script) return script;
 
+    // Added: preserve complete requested script name for hashtable lookup/removal
     SithWorld *world = sithWorld_g_pLastLoadedWorld;
     size_t len = _strlen(pName);
     if (world->numCogScripts >= world->sizeCogScripts || len > sizeof(path) - sizeof("cog\\")) return NULL;
@@ -1643,7 +1646,7 @@ SithCogScript* sithCog_LoadScript(const char *pName, int32_t unk)
         return NULL;
     }
 
-    // Find, insert and remove must all use the complete requested name.
+    // Added: find, insert, and remove must all use the complete requested name
 #ifdef STDHASHTABLE_CRC32_KEYS
     script->pathCrc = stdCrc32(pName, len);
     stdHashtbl_Add(sithCog_g_pHashtable, pName, script);
