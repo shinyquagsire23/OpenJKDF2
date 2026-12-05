@@ -12,12 +12,22 @@ uniform vec2 pngMenuCropScale;
 // PNG menu background support - multiplayer character compositing.
 uniform int pngMenuCharacterPreview;
 
+// PNG font replacement - enable direct RGBA glyph rendering.
+uniform int pngFontRendering;
+
 in vec4 f_color;
 in vec2 f_uv;
 out vec4 fragColor;
 
 void main(void)
 {
+    // PNG font replacement - render RGBA glyphs directly.
+    if (pngFontRendering != 0)
+    {
+        fragColor = texture(tex, f_uv) * f_color;
+        return;
+    }
+
     // Draw a fullscreen PNG with centered, height-based cropping.
     if (pngMenuFullscreen != 0)
     {
@@ -26,7 +36,7 @@ void main(void)
             0.5 + (f_uv.y - 0.5) * pngMenuCropScale.y
         );
 
-        // Added: PNG menu background support
+        // PNG menu background support
         // Display black borders instead of stretching the PNG's edge pixels.
         if (pngUv.x < 0.0 || pngUv.x > 1.0 ||
             pngUv.y < 0.0 || pngUv.y > 1.0)
