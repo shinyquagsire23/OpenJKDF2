@@ -77,8 +77,10 @@ void jkGame_ScreensizeIncrease()
 #ifndef LINUX_TMP
         sithCamera_Close();
         rdCanvas_Free(Video_pCanvas);
+        Video_pCanvas = NULL;
 #ifdef SDL2_RENDER
         rdCanvas_Free(Video_pCanvasOverlayMap);
+        Video_pCanvasOverlayMap = NULL;
 #endif
         ++Video_modeStruct.viewSizeIdx;
         Video_camera_related();
@@ -104,8 +106,10 @@ void jkGame_ScreensizeDecrease()
 #ifndef LINUX_TMP
         sithCamera_Close();
         rdCanvas_Free(Video_pCanvas);
+        Video_pCanvas = NULL;
 #ifdef SDL2_RENDER
         rdCanvas_Free(Video_pCanvasOverlayMap);
+        Video_pCanvasOverlayMap = NULL;
 #endif
         --Video_modeStruct.viewSizeIdx;
         Video_camera_related();
@@ -234,7 +238,22 @@ int jkGame_Update()
             rdsw_savedCanvas = *Video_pCanvas;
             rdsw_bSavedCanvas = 1;
             rdsw_pSavedVBuf = Video_pCanvas->pVBuffer;
-            rdCanvas_NewEntry(Video_pCanvas, 0, rdsw_pWorldBuf, Video_pCanvas->d3d_vbuf, 0, 0, 0, 0, Video_pCanvas->field_14);
+            if ((Video_pCanvas->bIdk & 1) && rdsw_pSavedVBuf && rdsw_pSavedVBuf->format.width > 0 && rdsw_pSavedVBuf->format.height > 0)
+            {
+                int srcW = (int)rdsw_pSavedVBuf->format.width;
+                int srcH = (int)rdsw_pSavedVBuf->format.height;
+                int dstW = (int)rdsw_pWorldBuf->format.width;
+                int dstH = (int)rdsw_pWorldBuf->format.height;
+                int swX0 = (Video_pCanvas->xStart * dstW) / srcW;
+                int swY0 = (Video_pCanvas->yStart * dstH) / srcH;
+                int swX1 = ((Video_pCanvas->widthMinusOne + 1) * dstW) / srcW - 1;
+                int swY1 = ((Video_pCanvas->heightMinusOne + 1) * dstH) / srcH - 1;
+                rdCanvas_NewEntry(Video_pCanvas, Video_pCanvas->bIdk, rdsw_pWorldBuf, Video_pCanvas->d3d_vbuf, swX0, swY0, swX1, swY1, Video_pCanvas->field_14);
+            }
+            else
+            {
+                rdCanvas_NewEntry(Video_pCanvas, 0, rdsw_pWorldBuf, Video_pCanvas->d3d_vbuf, 0, 0, 0, 0, Video_pCanvas->field_14);
+            }
             // Clear to fill color (index 0) so untouched pixels present transparent (menu shader
             // discards index 0), matching the per-frame Video_pMenuBuffer fill for the world.
             stdDisplay_VBufferLock(rdsw_pWorldBuf);

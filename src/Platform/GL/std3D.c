@@ -471,11 +471,13 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     pFb->main.iw = pFb->w;
     pFb->main.ih = pFb->h;
 
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
     pFb->window.fbo = std3D_windowFbo;
-    pFb->window.w = Window_xSize;
-    pFb->window.h = Window_ySize;
-    pFb->window.iw = Window_xSize;
-    pFb->window.ih = Window_ySize;
+    pFb->window.w = presentW;
+    pFb->window.h = presentH;
+    pFb->window.iw = presentW;
+    pFb->window.ih = presentH;
 }
 
 void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
@@ -597,8 +599,8 @@ int init_resources()
 
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &std3D_windowFbo);
 
-    int32_t tex_w = Window_xSize;
-    int32_t tex_h = Window_ySize;
+    int32_t tex_w = 640, tex_h = 480;
+    stdDisplay_GetPresentSize(&tex_w, &tex_h);
 
     std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[0]);
     std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[1]);
@@ -1162,13 +1164,16 @@ int std3D_StartScene()
     
     rendered_tris = 0;
 
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+
     if (std3D_pOffscreenCanvas)
     {
         std3D_pSavedFb = std3D_pFb;
         std3D_pFb = &std3D_offscreenFb;
         std3D_pFb->characterPreviewReady = 0;
 
-        double offscreenScale = ((double)Window_ySize / 480.0) * (double)jkPlayer_ssaaMultiple;
+        double offscreenScale = ((double)presentH / 480.0) * (double)jkPlayer_ssaaMultiple;
         if (offscreenScale < 1.0)
             offscreenScale = 1.0;
 
@@ -1190,8 +1195,8 @@ int std3D_StartScene()
         std3D_swapFramebuffers();
 
         double supersample_level = jkPlayer_ssaaMultiple; // Can also be set lower
-        int32_t base_w = (Window_resW > 0 && Window_resH > 0) ? Window_resW : Window_xSize;
-        int32_t base_h = (Window_resW > 0 && Window_resH > 0) ? Window_resH : Window_ySize;
+        int32_t base_w = presentW, base_h = presentH;
+        Video_GetSceneRenderSize(&base_w, &base_h);
         int32_t tex_w = (int32_t)((double)base_w * supersample_level);
         int32_t tex_h = (int32_t)((double)base_h * supersample_level);
 
@@ -1205,10 +1210,10 @@ int std3D_StartScene()
 
         // Always keep the window target dimensions synchronized even if the world FBO size did not change.
         std3D_pFb->window.fbo = std3D_windowFbo;
-        std3D_pFb->window.w = Window_xSize;
-        std3D_pFb->window.h = Window_ySize;
-        std3D_pFb->window.iw = Window_xSize;
-        std3D_pFb->window.ih = Window_ySize;
+        std3D_pFb->window.w = presentW;
+        std3D_pFb->window.h = presentH;
+        std3D_pFb->window.iw = presentW;
+        std3D_pFb->window.ih = presentH;
     }
 
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
@@ -1405,12 +1410,8 @@ int std3D_RenderListVerticesFinish()
     return 1;
 }
 
-static void std3D_GetLetterboxViewport(int* outX, int* outY, int* outW, int* outH);
-
 void std3D_DrawMenuSubrect(flex_t x, flex_t y, flex_t w, flex_t h, flex_t dstX, flex_t dstY, flex_t scale)
 {
-    //double tex_w = (double)Window_xSize;
-    //double tex_h = (double)Window_ySize;
     double tex_w = Video_menuBuffer.format.width;
     double tex_h = Video_menuBuffer.format.height;
 
@@ -1419,11 +1420,13 @@ void std3D_DrawMenuSubrect(flex_t x, flex_t y, flex_t w, flex_t h, flex_t dstX, 
 
     if (scale == 0.0)
     {
-        int targetW = Window_xSize;
-        int targetH = Window_ySize;
+        int presentW = 640, presentH = 480;
+        stdDisplay_GetPresentSize(&presentW, &presentH);
+        int targetW = presentW;
+        int targetH = presentH;
         if (jkGame_isDDraw && !jkCutscene_isRendering) {
             int vpX, vpY;
-            std3D_GetLetterboxViewport(&vpX, &vpY, &targetW, &targetH);
+            Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &targetW, &targetH);
         }
 
         w_dst = (w / tex_w) * (double)targetW;
@@ -1490,8 +1493,6 @@ void std3D_DrawMenuSubrect(flex_t x, flex_t y, flex_t w, flex_t h, flex_t dstX, 
 
 void std3D_DrawMenuSubrect2(flex_t x, flex_t y, flex_t w, flex_t h, flex_t dstX, flex_t dstY, flex_t scale)
 {
-    //double tex_w = (double)Window_xSize;
-    //double tex_h = (double)Window_ySize;
     double tex_w = Video_menuBuffer.format.width;
     double tex_h = Video_menuBuffer.format.height;
 
@@ -1500,11 +1501,13 @@ void std3D_DrawMenuSubrect2(flex_t x, flex_t y, flex_t w, flex_t h, flex_t dstX,
 
     if (scale == 0.0)
     {
-        int targetW = Window_xSize;
-        int targetH = Window_ySize;
+        int presentW = 640, presentH = 480;
+        stdDisplay_GetPresentSize(&presentW, &presentH);
+        int targetW = presentW;
+        int targetH = presentH;
         if (jkGame_isDDraw && !jkCutscene_isRendering) {
             int vpX, vpY;
-            std3D_GetLetterboxViewport(&vpX, &vpY, &targetW, &targetH);
+            Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &targetW, &targetH);
         }
 
         w_dst = (w / tex_w) * (double)targetW;
@@ -1574,41 +1577,6 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
 void std3D_DrawMapOverlay();
 void std3D_DrawUIRenderList();
 
-static void std3D_GetLetterboxViewport(int* outX, int* outY, int* outW, int* outH)
-{
-    int vpX = 0, vpY = 0, vpW = Window_xSize, vpH = Window_ySize;
-    if (Window_resW > 0 && Window_resH > 0 && Window_xSize > 0 && Window_ySize > 0)
-    {
-        double targetAspect = (double)Window_resW / (double)Window_resH;
-        double winAspect = (double)Window_xSize / (double)Window_ySize;
-        double aspectDiff = winAspect - targetAspect;
-        if (aspectDiff < 0.0) aspectDiff = -aspectDiff;
-        if (aspectDiff > 0.005)
-        {
-            if (winAspect > targetAspect)
-            {
-                vpH = Window_ySize;
-                vpW = (int)((double)Window_ySize * targetAspect + 0.5);
-                if (vpW > Window_xSize) vpW = Window_xSize;
-                vpX = (Window_xSize - vpW) / 2;
-                vpY = 0;
-            }
-            else
-            {
-                vpW = Window_xSize;
-                vpH = (int)((double)Window_xSize / targetAspect + 0.5);
-                if (vpH > Window_ySize) vpH = Window_ySize;
-                vpX = 0;
-                vpY = (Window_ySize - vpH) / 2;
-            }
-        }
-    }
-    *outX = vpX;
-    *outY = vpY;
-    *outW = vpW;
-    *outH = vpH;
-}
-
 #ifdef RDRASTER_SOFTWARE_RENDERER
 // Present the software-rendered world buffer as a full-window quad, underneath the HUD/menu overlay.
 // The software renderer draws the world at the full menu-buffer resolution into Video_pSwWorldBuffer
@@ -1628,8 +1596,11 @@ static void std3D_PresentSWWorld(void)
     if (!swWorldTexId)
         return;
 
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
-    glViewport(0, 0, Window_xSize, Window_ySize);
+    glViewport(0, 0, presentW, presentH);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glDepthMask(GL_TRUE);
@@ -1647,9 +1618,9 @@ static void std3D_PresentSWWorld(void)
     // Full-window quad sampling the entire world texture, same tv convention as the menu present
     // (screen top y=0 -> tv=0), so the top-down 8bpp buffer renders upright.
     GL_tmpVertices[0].x = 0.0;           GL_tmpVertices[0].y = 0.0;           GL_tmpVertices[0].tu = 0.0; GL_tmpVertices[0].tv = 0.0;
-    GL_tmpVertices[1].x = 0.0;           GL_tmpVertices[1].y = Window_ySize;  GL_tmpVertices[1].tu = 0.0; GL_tmpVertices[1].tv = 1.0;
-    GL_tmpVertices[2].x = Window_xSize;  GL_tmpVertices[2].y = Window_ySize;  GL_tmpVertices[2].tu = 1.0; GL_tmpVertices[2].tv = 1.0;
-    GL_tmpVertices[3].x = Window_xSize;  GL_tmpVertices[3].y = 0.0;           GL_tmpVertices[3].tu = 1.0; GL_tmpVertices[3].tv = 0.0;
+    GL_tmpVertices[1].x = 0.0;           GL_tmpVertices[1].y = presentH;      GL_tmpVertices[1].tu = 0.0; GL_tmpVertices[1].tv = 1.0;
+    GL_tmpVertices[2].x = presentW;      GL_tmpVertices[2].y = presentH;      GL_tmpVertices[2].tu = 1.0; GL_tmpVertices[2].tv = 1.0;
+    GL_tmpVertices[3].x = presentW;      GL_tmpVertices[3].y = 0.0;           GL_tmpVertices[3].tu = 1.0; GL_tmpVertices[3].tv = 0.0;
     for (int i = 0; i < 4; i++)
     {
         GL_tmpVertices[i].z = 0.0;
@@ -1678,9 +1649,9 @@ static void std3D_PresentSWWorld(void)
     glEnableVertexAttribArray(programMenu_attribute_v_uv);
 
     {
-        float scaleX = 1.0 / ((double)Window_xSize / 2.0);
-        float scaleY = 1.0 / ((double)Window_ySize / 2.0);
-        float width = Window_xSize, height = Window_ySize;
+        float scaleX = 1.0 / ((double)presentW / 2.0);
+        float scaleY = 1.0 / ((double)presentH / 2.0);
+        float width = presentW, height = presentH;
         float d3dmat[16] = {
             scaleX, 0, 0, 0,
             0, -scaleY, 0, 0,
@@ -1688,9 +1659,9 @@ static void std3D_PresentSWWorld(void)
             -(width / 2) * scaleX, (height / 2) * scaleY, -1, 1
         };
         int vpX, vpY, vpW, vpH;
-        std3D_GetLetterboxViewport(&vpX, &vpY, &vpW, &vpH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
         glUniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
-        glViewport(vpX, vpY, vpW, vpH);
+        glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
     }
 
     menu_data_elements[0] = GL_tmpTris[0].v1;
@@ -2064,6 +2035,7 @@ static void std3D_BuildPngFontGlyphQuad(
     const std3DPngFontGlyph* glyph,
     const std3DPngFontAtlas* atlas,
     float menuX,
+    float menuY,
     float menuScale,
     D3DVERTEX vertices[4]
 )
@@ -2083,7 +2055,7 @@ static void std3D_BuildPngFontGlyphQuad(
 
     // Added: PNG font replacement - match original menu positioning.
     float x0 = menuX + glyph->destX * menuScale;
-    float y0 = glyph->destY * menuScale;
+    float y0 = menuY + glyph->destY * menuScale;
 
     float x1 = x0 + glyph->destWidth * menuScale;
     float y1 = y0 + glyph->destHeight * menuScale;
@@ -2162,6 +2134,7 @@ static void std3D_DrawPngFontBatch(
 // Added: PNG font replacement - render glyphs in ordered atlas batches.
 static void std3D_DrawPngFontGlyphs(
     float menuX,
+    float menuY,
     float menuScale
 )
 {
@@ -2242,6 +2215,7 @@ static void std3D_DrawPngFontGlyphs(
             glyph,
             atlas,
             menuX,
+            menuY,
             menuScale,
             &std3D_pngFontBatchVertices[vertexOffset]
         );
@@ -2669,17 +2643,21 @@ void std3D_DrawMenu()
     // Added: PNG font replacement - default to original menu rendering.
     glUniform1i(programMenu_uniform_pngFontRendering, 0);
     
-    float menu_w, menu_h, menu_u, menu_v, menu_x;
-    menu_w = (double)Window_xSize;
-    menu_h = (double)Window_ySize;
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+
+    float menu_w, menu_h, menu_u, menu_v, menu_x, menu_y;
+    menu_w = (float)presentW;
+    menu_h = (float)presentH;
     menu_u = 1.0;
     menu_v = 1.0;
     menu_x = 0.0;
+    menu_y = 0.0;
     
     int bFixHudScale = 0;
 
-    double fake_windowW = (double)Window_xSize;
-    double fake_windowH = (double)Window_ySize;
+    double fake_windowW = (double)presentW;
+    double fake_windowH = (double)presentH;
 
     if (!jkGame_isDDraw && !jkCutscene_isRendering)
     {
@@ -2687,9 +2665,13 @@ void std3D_DrawMenu()
         menu_u = (1.0 / Video_menuBuffer.format.width) * 640.0;
         menu_v = (1.0 / Video_menuBuffer.format.height) * 480.0;
 
-        // Keep 4:3 aspect
-        menu_x = (menu_w - (menu_h * (640.0 / 480.0))) / 2.0;
-        menu_w = (menu_h * (640.0 / 480.0));
+        // Keep 4:3 aspect via shared Video_GetMenuViewport
+        flex_t vpMenuX, vpMenuY, vpMenuW, vpMenuH;
+        Video_GetMenuViewport(presentW, presentH, &vpMenuX, &vpMenuY, &vpMenuW, &vpMenuH);
+        menu_x = (float)vpMenuX;
+        menu_y = (float)vpMenuY;
+        menu_w = (float)vpMenuW;
+        menu_h = (float)vpMenuH;
     }
     else if (jkCutscene_isRendering) {
         bFixHudScale = 1;
@@ -2698,7 +2680,7 @@ void std3D_DrawMenu()
         menu_h = Video_menuBuffer.format.height;
 
         // For ultrawide screens, limit the width to 16:9
-        if (Window_xSize > Window_ySize && ((double)Window_xSize / (double)Window_ySize) > (Main_bMotsCompat ? (16.0/9.0) : (21.0/9.0))) {
+        if (presentW > presentH && ((double)presentW / (double)presentH) > (Main_bMotsCompat ? (16.0/9.0) : (21.0/9.0))) {
             fake_windowW = fake_windowH * (16.0/9.0);
         }
 
@@ -2710,8 +2692,8 @@ void std3D_DrawMenu()
     {
         bFixHudScale = 0;
 
-        int vpX = 0, vpY = 0, vpW = Window_xSize, vpH = Window_ySize;
-        std3D_GetLetterboxViewport(&vpX, &vpY, &vpW, &vpH);
+        int vpX = 0, vpY = 0, vpW = presentW, vpH = presentH;
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
         menu_w = (float)vpW;
         menu_h = (float)vpH;
     }
@@ -2719,7 +2701,7 @@ void std3D_DrawMenu()
     if (!bFixHudScale)
     {
         GL_tmpVertices[0].x = menu_x;
-        GL_tmpVertices[0].y = 0.0;
+        GL_tmpVertices[0].y = menu_y;
         GL_tmpVertices[0].z = 0.0;
         GL_tmpVertices[0].tu = 0.0;
         GL_tmpVertices[0].tv = 0.0;
@@ -2728,7 +2710,7 @@ void std3D_DrawMenu()
         *(uint32_t*)&GL_tmpVertices[0].nz = 0;
         
         GL_tmpVertices[1].x = menu_x;
-        GL_tmpVertices[1].y = menu_h;
+        GL_tmpVertices[1].y = menu_y + menu_h;
         GL_tmpVertices[1].z = 0.0;
         GL_tmpVertices[1].tu = 0.0;
         GL_tmpVertices[1].tv = menu_v;
@@ -2737,7 +2719,7 @@ void std3D_DrawMenu()
         *(uint32_t*)&GL_tmpVertices[1].nz = 0;
         
         GL_tmpVertices[2].x = menu_x + menu_w;
-        GL_tmpVertices[2].y = menu_h;
+        GL_tmpVertices[2].y = menu_y + menu_h;
         GL_tmpVertices[2].z = 0.0;
         GL_tmpVertices[2].tu = menu_u;
         GL_tmpVertices[2].tv = menu_v;
@@ -2746,7 +2728,7 @@ void std3D_DrawMenu()
         *(uint32_t*)&GL_tmpVertices[2].nz = 0;
         
         GL_tmpVertices[3].x = menu_x + menu_w;
-        GL_tmpVertices[3].y = 0.0;
+        GL_tmpVertices[3].y = menu_y;
         GL_tmpVertices[3].z = 0.0;
         GL_tmpVertices[3].tu = menu_u;
         GL_tmpVertices[3].tv = 0.0;
@@ -2785,7 +2767,7 @@ void std3D_DrawMenu()
         float partial_menu_w = (menu_h * (640.0 / 480.0));
         float upscale = fake_windowW/640.0;
         float upscale2 = (fake_windowH - (50 + video_height * upscale))/((double)subs_h);
-        float upscale3 = 1.0;//Window_ySize/480.0;
+        float upscale3 = 1.0;
 
         if (upscale2 < 1.0) {
             upscale2 = 1.0;
@@ -2797,16 +2779,14 @@ void std3D_DrawMenu()
             upscale2 = upscale;
         }
 
-        float shift_y = ((double)Window_ySize - fake_windowH) / 2.0;
-        float shift_x = ((double)Window_xSize - fake_windowW) / 2.0;
+        float shift_y = ((double)presentH - fake_windowH) / 2.0;
+        float shift_x = ((double)presentW - fake_windowW) / 2.0;
 
         float sub_width = 640*upscale2;
         float sub_x = (fake_windowW - sub_width) / 2.0;
 
         float pause_width = 640*upscale3;
         float pause_x = (fake_windowW - pause_width) / 2.0;
-
-        //printf("%f %f, %f %f %f, %d %d\n", sub_x, pause_x, upscale, upscale2, upscale3, Window_xSize, Window_ySize);
 
         // Main View
         std3D_DrawMenuSubrect(0, 50, 640, video_height, shift_x + 0, shift_y + 50, upscale);
@@ -2841,7 +2821,7 @@ void std3D_DrawMenu()
         std3D_DrawMenuSubrect(0, 128, menu_w, menu_h-256, 0, 128, 0.0);
 
         int hudVpX, hudVpY, hudVpW, hudVpH;
-        std3D_GetLetterboxViewport(&hudVpX, &hudVpY, &hudVpW, &hudVpH);
+        Video_GetGameplayViewport(presentW, presentH, &hudVpX, &hudVpY, &hudVpW, &hudVpH);
         float hudScale = hudVpH / 480.0;
 
         // Left and Right HUD
@@ -2932,9 +2912,9 @@ void std3D_DrawMenu()
     {
 
     float maxX, maxY, scaleX, scaleY, width, height;
-    int vpX = 0, vpY = 0, vpW = Window_xSize, vpH = Window_ySize;
+    int vpX = 0, vpY = 0, vpW = presentW, vpH = presentH;
     if (jkGame_isDDraw && !jkCutscene_isRendering) {
-        std3D_GetLetterboxViewport(&vpX, &vpY, &vpW, &vpH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
     }
 
     scaleX = 1.0/((double)vpW / 2.0);
@@ -2952,7 +2932,7 @@ void std3D_DrawMenu()
     };
     
     glUniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(vpX, vpY, vpW, vpH);
+    glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
 
     }
 
@@ -2962,7 +2942,7 @@ void std3D_DrawMenu()
         std3D_pngMenuHeight > 0)
     {
         float screenAspect =
-            (float)Window_xSize / (float)Window_ySize;
+            (float)presentW / (float)presentH;
 
         float pngAspect =
             (float)std3D_pngMenuWidth / (float)std3D_pngMenuHeight;
@@ -2994,13 +2974,13 @@ void std3D_DrawMenu()
             );
         }
         float pngLeft = 0.0f;
-        float pngRight = (float)Window_xSize;
+        float pngRight = (float)presentW;
 
         if (isTraditionalPng && screenAspect > (4.0f / 3.0f))
         {
-            float pngDisplayWidth = (float)Window_ySize * (4.0f / 3.0f);
+            float pngDisplayWidth = (float)presentH * (4.0f / 3.0f);
 
-            pngLeft = ((float)Window_xSize - pngDisplayWidth) * 0.5f;
+            pngLeft = ((float)presentW - pngDisplayWidth) * 0.5f;
             pngRight = pngLeft + pngDisplayWidth;
 
             cropX = 1.0f;
@@ -3015,12 +2995,12 @@ void std3D_DrawMenu()
         fullscreenVertices[0].tv = 0.0f;
 
         fullscreenVertices[1].x = pngLeft;
-        fullscreenVertices[1].y = (float)Window_ySize;
+        fullscreenVertices[1].y = (float)presentH;
         fullscreenVertices[1].tu = 0.0f;
         fullscreenVertices[1].tv = 1.0f;
 
         fullscreenVertices[2].x = pngRight;
-        fullscreenVertices[2].y = (float)Window_ySize;
+        fullscreenVertices[2].y = (float)presentH;
         fullscreenVertices[2].tu = 1.0f;
         fullscreenVertices[2].tv = 1.0f;
 
@@ -3119,7 +3099,7 @@ void std3D_DrawMenu()
         float scaleMenuX = menu_w / 640.0f;
         float scaleMenuY = menu_h / 480.0f;
         float x0 = menu_x + (float)std3D_menuOffscreenComposite.dstRect.x * scaleMenuX;
-        float y0 = (float)std3D_menuOffscreenComposite.dstRect.y * scaleMenuY;
+        float y0 = menu_y + (float)std3D_menuOffscreenComposite.dstRect.y * scaleMenuY;
         float x1 = x0 + (float)std3D_menuOffscreenComposite.dstRect.width * scaleMenuX;
         float y1 = y0 + (float)std3D_menuOffscreenComposite.dstRect.height * scaleMenuY;
 
@@ -3190,6 +3170,7 @@ void std3D_DrawMenu()
 
         std3D_DrawPngFontGlyphs(
             menu_x,
+            menu_y,
             pngFontScale
         );
     }
@@ -3233,16 +3214,13 @@ void std3D_DrawMapOverlay()
     if (programMenu_uniform_menuBilinear >= 0)
         glUniform1i(programMenu_uniform_menuBilinear, jkPlayer_bNearestMenuHud ? 0 : 1);
     
-    float menu_w = (double)Window_xSize;
-    float menu_h = (double)Window_ySize;
-
     if (!jkGame_isDDraw)
     {
         return;
     }
 
-    menu_w = Video_menuBuffer.format.width;
-    menu_h = Video_menuBuffer.format.height;
+    float menu_w = Video_menuBuffer.format.width;
+    float menu_h = Video_menuBuffer.format.height;
 
     GL_tmpVerticesAmt = 0;
     GL_tmpTrisAmt = 0;
@@ -3317,9 +3295,11 @@ void std3D_DrawMapOverlay()
     {
 
     float maxX, maxY, scaleX, scaleY, width, height;
-    int vpX = 0, vpY = 0, vpW = Window_xSize, vpH = Window_ySize;
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int vpX = 0, vpY = 0, vpW = presentW, vpH = presentH;
     if (jkGame_isDDraw && !jkCutscene_isRendering) {
-        std3D_GetLetterboxViewport(&vpX, &vpY, &vpW, &vpH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
     }
 
     scaleX = 1.0/((double)vpW / 2.0);
@@ -3337,7 +3317,7 @@ void std3D_DrawMapOverlay()
     };
     
     glUniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(vpX, vpY, vpW, vpH);
+    glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
 
     }
     
@@ -3375,11 +3355,13 @@ void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dst
         std3D_AddBitmapToTextureCache(pBmp, mipIdx, !(pBmp->palFmt & 1), 0);
     }
 
-    int targetW = Window_xSize;
-    int targetH = Window_ySize;
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int targetW = presentW;
+    int targetH = presentH;
     if (jkGame_isDDraw) {
         int vpX, vpY;
-        std3D_GetLetterboxViewport(&vpX, &vpY, &targetW, &targetH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &targetW, &targetH);
     }
 
     double scaleX_ = (double)targetW/(double)internalWidth;
@@ -3388,8 +3370,6 @@ void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dst
     dstX *= scaleX_;
     dstY *= scaleY_;
 
-    //double tex_w = (double)Window_xSize;
-    //double tex_h = (double)Window_ySize;
     double tex_w = pBmp->mipSurfaces[0]->format.width;
     double tex_h = pBmp->mipSurfaces[0]->format.height;
 
@@ -3528,11 +3508,13 @@ void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color
     float internalHeight = Video_menuBuffer.format.height;
     if (!internalWidth || !internalHeight) return;
 
-    int targetW = Window_xSize;
-    int targetH = Window_ySize;
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int targetW = presentW;
+    int targetH = presentH;
     if (jkGame_isDDraw) {
         int vpX, vpY;
-        std3D_GetLetterboxViewport(&vpX, &vpY, &targetW, &targetH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &targetW, &targetH);
     }
 
     double scaleX = (double)targetW/(double)internalWidth;
@@ -3541,8 +3523,6 @@ void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color
     dstX *= scaleX;
     dstY *= scaleY;
 
-    //double tex_w = (double)Window_xSize;
-    //double tex_h = (double)Window_ySize;
     double tex_w = dstRect->width;
     double tex_h = dstRect->height;
     if (!tex_w || !tex_h) return;
@@ -3654,9 +3634,11 @@ void std3D_DrawUIRenderList()
 
     float maxX, maxY, scaleX, scaleY, width, height;
 
-    int vpX = 0, vpY = 0, vpW = Window_xSize, vpH = Window_ySize;
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int vpX = 0, vpY = 0, vpW = presentW, vpH = presentH;
     if (jkGame_isDDraw) {
-        std3D_GetLetterboxViewport(&vpX, &vpY, &vpW, &vpH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
     }
 
     float internalWidth = vpW;
@@ -3696,7 +3678,7 @@ void std3D_DrawUIRenderList()
     };
     
     glUniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(vpX, vpY, vpW, vpH);
+    glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
     glUniform2f(std3D_uiProgram.uniform_iResolution, internalWidth, internalHeight);
 
     float param1 = 1.0;
@@ -3963,9 +3945,10 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
     
     glUniformMatrix4fv(pStage->uniform_mvp, 1, GL_FALSE, d3dmat);
     if (pFbo == &std3D_pFb->window) {
-        int vpX, vpY, vpW, vpH;
-        std3D_GetLetterboxViewport(&vpX, &vpY, &vpW, &vpH);
-        glViewport(vpX, vpY, vpW, vpH);
+        int presentW = 640, presentH = 480, vpX = 0, vpY = 0, vpW = 640, vpH = 480;
+        stdDisplay_GetPresentSize(&presentW, &presentH);
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
+        glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
     }
     else {
         glViewport(0, 0, width, height);
@@ -4121,9 +4104,11 @@ void std3D_DrawSceneFbo()
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
 
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
     std3DIntermediateFbo* sceneOutput = &std3D_pFb->window;
     glBindFramebuffer(GL_FRAMEBUFFER, sceneOutput->fbo);
-    glViewport(0, 0, Window_xSize, Window_ySize);
+    glViewport(0, 0, presentW, presentH);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 
@@ -4338,8 +4323,10 @@ void std3D_DrawRenderList()
 
     float maxX, maxY, scaleX, scaleY, width, height;
 
-    float internalWidth = Video_menuBuffer.format.width;
-    float internalHeight = Video_menuBuffer.format.height;
+    int surfW = 640, surfH = 480;
+    Video_GetActiveCanvasSurfaceSize(&surfW, &surfH);
+    float internalWidth = (float)surfW;
+    float internalHeight = (float)surfH;
 
     if (std3D_pOffscreenCanvas) {
         internalWidth = (float)std3D_offscreenCanvasW;
@@ -5450,7 +5437,8 @@ static int std3D_ScreenshotThread(void* pArg)
 void std3D_Screenshot(const char* pFpath)
 {
 #ifdef TARGET_CAN_JKGM
-    int w = Window_xSize, h = Window_ySize;
+    int w = 0, h = 0;
+    stdDisplay_GetPresentSize(&w, &h);
     size_t bytes;
     if (!std3D_ReadbackSize(w, h, &bytes)) return;
 
@@ -5480,7 +5468,8 @@ int std3D_CaptureInspectionFrame(void)
 {
     extern SDL_Window* displayWindow;
     if (!stdCapture_IsActive() || !displayWindow || !std3D_pFb) return 0;
-    int w = Window_xSize, h = Window_ySize;
+    int w = 0, h = 0;
+    stdDisplay_GetPresentSize(&w, &h);
     if (w != stdCapture_request.width || h != stdCapture_request.height) return 0;
     size_t bytes;
     if (!std3D_ReadbackSize(w, h, &bytes)) return 0;
@@ -5501,7 +5490,8 @@ int std3D_CaptureInspectionFrame(void)
 void std3D_ScreenshotWindow(const char* pFpath)
 {
 #ifdef TARGET_CAN_JKGM
-    int w = Window_xSize, h = Window_ySize;
+    int w = 0, h = 0;
+    stdDisplay_GetPresentSize(&w, &h);
     size_t bytes;
     if (!std3D_ReadbackSize(w, h, &bytes)) return;
     uint8_t* data = (uint8_t*)malloc(bytes);

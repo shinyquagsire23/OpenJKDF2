@@ -75,11 +75,10 @@ void Window_SetFullscreenMode(int mode);
 void Window_SetResolution(int w, int h, int hz);
 void Window_ApplyVideoCvars(void);
 void Window_GetMenuBufferSize(int bGameplay, uint32_t* outW, uint32_t* outH);
+void Window_GetWindowSizePoints(int* outW, int* outH);
 int Window_EnumDisplayModes(WindowDisplayMode* outModes, int maxModes, int includeHz);
 
 
-extern int Window_screenXSize;
-extern int Window_screenYsSize;
 extern int Window_lastXRel;
 extern int Window_lastYRel;
 extern int Window_lastSampleMs;

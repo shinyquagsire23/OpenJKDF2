@@ -70,8 +70,8 @@ extern int Window_xPos, Window_yPos;
 
 int Window_xSize = WINDOW_DEFAULT_WIDTH;
 int Window_ySize = WINDOW_DEFAULT_HEIGHT;
-int Window_screenXSize = WINDOW_DEFAULT_WIDTH;
-int Window_screenYSize = WINDOW_DEFAULT_HEIGHT;
+static int Window_screenXSize = WINDOW_DEFAULT_WIDTH;
+static int Window_screenYSize = WINDOW_DEFAULT_HEIGHT;
 int Window_isHiDpi = 0;
 int Window_isFullscreen = 0;
 int Window_fullscreenMode = WINDOW_MODE_WINDOWED;
@@ -250,14 +250,23 @@ void Window_ApplyVideoCvars(void)
     Window_rMode = requestedMode;
 }
 
+void Window_GetWindowSizePoints(int* outW, int* outH)
+{
+    int w = Window_screenXSize > 0 ? Window_screenXSize : WINDOW_DEFAULT_WIDTH;
+    int h = Window_screenYSize > 0 ? Window_screenYSize : WINDOW_DEFAULT_HEIGHT;
+    if (outW) *outW = w;
+    if (outH) *outH = h;
+}
+
 void Window_GetMenuBufferSize(int bGameplay, uint32_t* outW, uint32_t* outH)
 {
-    uint32_t baseW = (uint32_t)Window_xSize;
-    uint32_t baseH = (uint32_t)Window_ySize;
-    if (bGameplay && Window_resW > 0 && Window_resH > 0) {
-        baseW = (uint32_t)Window_resW;
-        baseH = (uint32_t)Window_resH;
-    }
+    int presentW = 640, presentH = 480;
+    if (bGameplay)
+        Video_GetSceneRenderSize(&presentW, &presentH);
+    else
+        stdDisplay_GetPresentSize(&presentW, &presentH);
+    uint32_t baseW = (uint32_t)presentW;
+    uint32_t baseH = (uint32_t)presentH;
 
     uint32_t newW = baseW;
     uint32_t newH = baseH;
@@ -715,21 +724,16 @@ int last_jkQuakeConsole_bOpen = 0;
 int Window_menu_mouseX = 0;
 int Window_menu_mouseY = 0;
 
-// map raw SDL window coords into the letterboxed 640x480 canvas.
-// The same 4:3 pillarbox math the GL present side uses (std3D_DrawMenu)
+// map raw SDL window coords into the letterboxed 640x480 canvas via shared Video_GetMenuViewport.
 static void Window_TranslateMouseToCanvas(int rawX, int rawY, int* pOutX, int* pOutY)
 {
     if (!jkGame_isDDraw)
     {
-        flex_t fX = (flex_t)rawX;
-        flex_t fY = (flex_t)rawY;
+        flex_t menu_x = 0.0, menu_y = 0.0, menu_w = 640.0, menu_h = 480.0;
+        Video_GetMenuViewport(Window_screenXSize, Window_screenYSize, &menu_x, &menu_y, &menu_w, &menu_h);
 
-        // Keep 4:3 aspect
-        flex_t menu_x = ((flex_t)Window_screenXSize - ((flex_t)Window_screenYSize * (640.0 / 480.0))) / 2.0;
-        flex_t menu_w = ((flex_t)Window_screenYSize * (640.0 / 480.0));
-
-        *pOutX = (int)(((fX - menu_x) / (flex_t)menu_w) * 640.0);
-        *pOutY = (int)((fY / (flex_t)Window_screenYSize) * 480.0);
+        *pOutX = (menu_w > 0.0) ? (int)((((flex_t)rawX - menu_x) / menu_w) * 640.0) : 0;
+        *pOutY = (menu_h > 0.0) ? (int)((((flex_t)rawY - menu_y) / menu_h) * 480.0) : 0;
     }
     else
     {
@@ -739,6 +743,8 @@ static void Window_TranslateMouseToCanvas(int rawX, int rawY, int* pOutX, int* p
 
     if (*pOutX < 0)
         *pOutX = 0;
+    if (*pOutY < 0)
+        *pOutY = 0;
 }
 
 void Window_HandleMouseMove(SDL_MouseMotionEvent *event)

@@ -5,6 +5,7 @@
 #include "Win95/Video.h"
 #include "Win95/Window.h"
 #include "Platform/std3D.h"
+#include "Main/Main.h"
 #include "General/stdColor.h"
 #ifdef SDL2_RENDER
 #include "Gui/jkGUIRend.h"   // Added: PNG menu background support
@@ -129,6 +130,14 @@ int stdDisplay_VBufferResize(tVBuffer* pVBuf, uint32_t width, uint32_t height)
     (void)width;
     (void)height;
     return 0;
+}
+
+void stdDisplay_GetPresentSize(int* outW, int* outH)
+{
+    int w = Video_format.width > 0 ? Video_format.width : 640;
+    int h = Video_format.height > 0 ? Video_format.height : 480;
+    if (outW) *outW = w;
+    if (outH) *outH = h;
 }
 
 #else // SDL2_RENDER || TARGET_RETRO_HOMEBREW
@@ -540,6 +549,22 @@ int stdDisplay_VBufferFill(tVBuffer *vbuf, int fillColor, rdRect *rect)
 
 #ifdef SDL2_RENDER
 
+void stdDisplay_GetPresentSize(int* outW, int* outH)
+{
+    int w = Window_xSize;
+    int h = Window_ySize;
+    if (!Main_bHeadless)
+    {
+        SDL_Window* pWin = SDL_GL_GetCurrentWindow();
+        if (pWin)
+            SDL_GetWindowSizeInPixels(pWin, &w, &h);
+    }
+    if (w < 1) w = 640;
+    if (h < 1) h = 480;
+    if (outW) *outW = w;
+    if (outH) *outH = h;
+}
+
 void* stdDisplay_VBufferGetPixels(const tVBuffer* pVBuf)
 {
     if (!pVBuf)
@@ -623,8 +648,11 @@ int stdDisplay_VBufferResize(tVBuffer* pVBuf, uint32_t width, uint32_t height)
 int stdDisplay_SetMode(unsigned int modeIdx, const void *palette, int paged)
 {
     (void)paged;
-    uint32_t newW = Window_xSize;
-    uint32_t newH = Window_ySize;
+    int presentW = 640;
+    int presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    uint32_t newW = (uint32_t)presentW;
+    uint32_t newH = (uint32_t)presentH;
 
     // Added: size menu/HUD buffer from gameplay resolution aspect when in-game so HUD/console pixels stay 1:1
     Window_GetMenuBufferSize(jkGame_isDDraw, &newW, &newH);
@@ -741,6 +769,16 @@ void stdDisplay_VBufferFree(tVBuffer *vbuf)
         vbuf->sdlSurface = NULL;
     }
     STD_FREE(vbuf);
+}
+
+#else // !SDL2_RENDER (TARGET_RETRO_HOMEBREW)
+
+void stdDisplay_GetPresentSize(int* outW, int* outH)
+{
+    int w = Window_xSize > 0 ? Window_xSize : 640;
+    int h = Window_ySize > 0 ? Window_ySize : 480;
+    if (outW) *outW = w;
+    if (outH) *outH = h;
 }
 
 #endif // SDL2_RENDER

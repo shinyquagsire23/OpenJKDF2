@@ -475,11 +475,12 @@ void std3D_AddRenderListTris(rdTri* tris, unsigned int num_tris)
 void std3D_AddRenderListLines(rdLine* lines, uint32_t num_lines) {}
 
 static inline void std3D_ConvertVertex(pvr_vertex_t* v, const D3DVERTEX* vtx,
+                                       float scaleX, float scaleY,
                                        int textured, uint32_t cmd, int keepAlpha)
 {
     v->flags = cmd;
-    v->x = vtx->x;
-    v->y = vtx->y;
+    v->x = vtx->x * scaleX;
+    v->y = vtx->y * scaleY;
 
     // The PVR's vertex z is 1/w: it is interpolated linearly in screen space for
     // both depth (GEQUAL, nearer = larger) and perspective-correct texturing.
@@ -498,10 +499,10 @@ static inline void std3D_ConvertVertex(pvr_vertex_t* v, const D3DVERTEX* vtx,
     v->oargb = 0;
 }
 
-static inline void std3D_EmitVertex(const D3DVERTEX* vtx, int textured, uint32_t cmd)
+static inline void std3D_EmitVertex(const D3DVERTEX* vtx, float scaleX, float scaleY, int textured, uint32_t cmd)
 {
     pvr_vertex_t v;
-    std3D_ConvertVertex(&v, vtx, textured, cmd, 0);
+    std3D_ConvertVertex(&v, vtx, scaleX, scaleY, textured, cmd, 0);
     pvr_prim(&v, sizeof(v));
 }
 
@@ -550,6 +551,13 @@ static void std3D_DrawRenderListReal(void)
     rdTri*     tris  = GL_tmpTris;
     D3DVERTEX* verts = GL_tmpVertices;
 
+    // Added: scale active rdCanvas surface coordinates to present size (1:1 at 640x480).
+    int surfW = 640, surfH = 480, presentW = 640, presentH = 480;
+    Video_GetActiveCanvasSurfaceSize(&surfW, &surfH);
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    float scaleX = (surfW > 0) ? ((float)presentW / (float)surfW) : 1.0f;
+    float scaleY = (surfH > 0) ? ((float)presentH / (float)surfH) : 1.0f;
+
     rdDDrawSurface* lastTex = (rdDDrawSurface*)~0;
     int textured = 0;
 
@@ -567,9 +575,9 @@ static void std3D_DrawRenderListReal(void)
                 dcDeferTri* d = &std3D_deferTR[std3D_numDeferTR++];
                 d->tex = isTex ? tex : NULL;
                 d->textured = isTex;
-                std3D_ConvertVertex(&d->v[0], &verts[tris[j].v1], isTex, PVR_CMD_VERTEX,     1);
-                std3D_ConvertVertex(&d->v[1], &verts[tris[j].v2], isTex, PVR_CMD_VERTEX,     1);
-                std3D_ConvertVertex(&d->v[2], &verts[tris[j].v3], isTex, PVR_CMD_VERTEX_EOL, 1);
+                std3D_ConvertVertex(&d->v[0], &verts[tris[j].v1], scaleX, scaleY, isTex, PVR_CMD_VERTEX,     1);
+                std3D_ConvertVertex(&d->v[1], &verts[tris[j].v2], scaleX, scaleY, isTex, PVR_CMD_VERTEX,     1);
+                std3D_ConvertVertex(&d->v[2], &verts[tris[j].v3], scaleX, scaleY, isTex, PVR_CMD_VERTEX_EOL, 1);
             }
             continue;
         }
@@ -597,9 +605,9 @@ static void std3D_DrawRenderListReal(void)
             lastTex = tex;
         }
 
-        std3D_EmitVertex(&verts[tris[j].v1], textured, PVR_CMD_VERTEX);
-        std3D_EmitVertex(&verts[tris[j].v2], textured, PVR_CMD_VERTEX);
-        std3D_EmitVertex(&verts[tris[j].v3], textured, PVR_CMD_VERTEX_EOL);
+        std3D_EmitVertex(&verts[tris[j].v1], scaleX, scaleY, textured, PVR_CMD_VERTEX);
+        std3D_EmitVertex(&verts[tris[j].v2], scaleX, scaleY, textured, PVR_CMD_VERTEX);
+        std3D_EmitVertex(&verts[tris[j].v3], scaleX, scaleY, textured, PVR_CMD_VERTEX_EOL);
     }
 }
 
@@ -954,7 +962,11 @@ int  std3D_ClearZBuffer()
 #endif
     return 1;
 }
-void std3D_InitializeViewport(rdRect* viewRect) {}
+void std3D_InitializeViewport(rdRect* viewRect)
+{
+    if (viewRect)
+        std3D_rectViewIdk = *viewRect;
+}
 int  std3D_DrawOverlay()                  { return 1; }
 int  std3D_FindClosestDevice(uint32_t index, int a2) { return 0; }
 int  std3D_SetRenderList(intptr_t a1)     { return 0; }

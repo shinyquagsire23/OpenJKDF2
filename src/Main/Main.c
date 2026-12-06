@@ -368,8 +368,13 @@ int Main_Startup(const char *cmdline)
     Video_modeStruct.modeIdx = 0;
     Video_modeStruct.descIdx = 0;
     Video_modeStruct.Video_8605C8 = 0;
+#if defined(SDL2_RENDER) || defined(TARGET_RETRO_HOMEBREW)
+    Video_modeStruct.b3DAccel = 1;
+    Video_modeStruct.viewSizeIdx = 9;
+#else
     Video_modeStruct.b3DAccel = 0;
     Video_modeStruct.viewSizeIdx = 5;
+#endif
     Video_modeStruct.Video_8606A4 = 0;
     Video_modeStruct.Video_8606A8 = 1;
     Video_modeStruct.lightMode = 3;

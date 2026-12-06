@@ -16,6 +16,12 @@ void Video_SwitchToGDI();
 int Video_camera_related();
 int Video_SetVideoDesc(const void *color_buf);
 
+// Added: shared presentation viewport and active rdCanvas dimension queries
+void Video_GetGameplayViewport(int backbufW, int backbufH, int* outX, int* outY, int* outW, int* outH);
+void Video_GetMenuViewport(int containerW, int containerH, flex_t* outX, flex_t* outY, flex_t* outW, flex_t* outH);
+void Video_GetSceneRenderSize(int* outW, int* outH);
+void Video_GetActiveCanvasSurfaceSize(int* outW, int* outH);
+
 #ifdef SDL2_RENDER
 extern rdCanvas* Video_pCanvasOverlayMap;
 extern tVBuffer* Video_pOverlayMapBuffer;

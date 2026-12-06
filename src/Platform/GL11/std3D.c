@@ -38,7 +38,7 @@
 #include <SDL_video.h>
 
 #include "Win95/stdDisplay.h"
-#include "Win95/Window.h"
+#include "Win95/Video.h"
 #include "Raster/rdZRaster.h"
 #include "World/sithWorld.h"
 #include "Engine/rdColormap.h"
@@ -117,19 +117,6 @@ static rdUITri   std3D_aUITris[STD3D_MAX_UI_TRIS] = {0};
 static size_t    std3D_uiTrisAmt = 0;
 
 static void std3D_DrawUIRenderList(void);
-
-// Resolve the real GL drawable size (HiDPI-safe), falling back to Window_xSize.
-// Used by both the menu and UI passes so their coordinate spaces stay in sync.
-static void std3D_GetDrawableSize(int* pW, int* pH)
-{
-    int dw = Window_xSize, dh = Window_ySize;
-    SDL_Window* pWin = SDL_GL_GetCurrentWindow();
-    if (pWin) SDL_GetWindowSizeInPixels(pWin, &dw, &dh);
-    if (dw < 1) dw = 640;
-    if (dh < 1) dh = 480;
-    *pW = dw;
-    *pH = dh;
-}
 
 int std3D_Startup()
 {
@@ -297,8 +284,10 @@ void std3D_DrawRenderList()
         return;
     }
 
-    float internalWidth  = (float)Video_menuBuffer.format.width;
-    float internalHeight = (float)Video_menuBuffer.format.height;
+    int surfW = 640, surfH = 480;
+    Video_GetActiveCanvasSurfaceSize(&surfW, &surfH);
+    float internalWidth  = (float)surfW;
+    float internalHeight = (float)surfH;
     if (internalWidth < 1.0f)  internalWidth  = 640.0f;
     if (internalHeight < 1.0f) internalHeight = 480.0f;
 
@@ -317,11 +306,15 @@ void std3D_DrawRenderList()
     mvp[14] = bPerspective ? -1.0f : 1.0f;
     mvp[15] = 1.0f;
 
+    int fbW = 640, fbH = 480, vpX = 0, vpY = 0, vpW = 640, vpH = 480;
+    stdDisplay_GetPresentSize(&fbW, &fbH);
+    Video_GetGameplayViewport(fbW, fbH, &vpX, &vpY, &vpW, &vpH);
+
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
-    glViewport(0, 0, Window_xSize, Window_ySize);
+    glViewport(vpX, fbH - (vpY + vpH), vpW, vpH);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -800,10 +793,9 @@ void std3D_DrawMenu()
         stdDisplay_VBufferClearDirty(&Video_menuBuffer);
     }
 
-    // Query the real drawable size (HiDPI-safe) rather than Window_xSize, which
-    // may not be updated until the first resize event.
-    int dw, dh;
-    std3D_GetDrawableSize(&dw, &dh);
+    // Query the active drawable present size from stdDisplay.
+    int dw = 640, dh = 480;
+    stdDisplay_GetPresentSize(&dw, &dh);
     std3D_menuWinW = dw;
     std3D_menuWinH = dh;
     glViewport(0, 0, dw, dh);
@@ -883,16 +875,24 @@ void std3D_DrawMenu()
     else if (!jkGame_isDDraw)
     {
         // Full-screen GUI menus render at a fixed 640x480 in the top-left of the
-        // menu buffer; sample that sub-rect and pillarbox to a 4:3 aspect.
-        float menu_h = (float)dh;
-        float menu_w = menu_h * (640.0f / 480.0f);
-        float menu_x = ((float)dw - menu_w) / 2.0f;
-        std3D_DrawMenuSubrect(0, 0, 640, 480, menu_x, 0, menu_w / 640.0f, 255, 255, 255);
+        // menu buffer; sample that sub-rect and pillarbox/letterbox to 4:3.
+        flex_t menu_x, menu_y, menu_w, menu_h;
+        Video_GetMenuViewport(dw, dh, &menu_x, &menu_y, &menu_w, &menu_h);
+        std3D_DrawMenuSubrect(0, 0, 640, 480, (float)menu_x, (float)menu_y, (float)menu_w / 640.0f, 255, 255, 255);
     }
     else
     {
-        // In-game HUD overlay: the buffer is full-resolution; stretch it 1:1 over
-        // the already-rendered 3D scene (index-0 texels are discarded above).
+        // In-game HUD overlay: composite within the gameplay aspect-ratio viewport.
+        int vpX = 0, vpY = 0, vpW = dw, vpH = dh;
+        Video_GetGameplayViewport(dw, dh, &vpX, &vpY, &vpW, &vpH);
+        std3D_menuWinW = vpW;
+        std3D_menuWinH = vpH;
+        glViewport(vpX, dh - (vpY + vpH), vpW, vpH);
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrtho(0.0, (double)vpW, (double)vpH, 0.0, -1.0, 1.0);
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
         std3D_DrawMenuSubrect(0, 0, (float)srcW, (float)srcH, 0, 0, 0.0f, 255, 255, 255);
     }
 
@@ -949,7 +949,11 @@ void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRe
     (void)pDst; (void)pOverwriteRect;
 }
 int  std3D_DrawOverlay() { return 1; }
-void std3D_InitializeViewport(rdRect* viewRect) {}
+void std3D_InitializeViewport(rdRect* viewRect)
+{
+    if (viewRect)
+        std3D_rectViewIdk = *viewRect;
+}
 int  std3D_GetValidDimensions(int a1, int a2, int a3, int a4) { return 1; }
 int  std3D_FindClosestDevice(uint32_t index, int a2) { return 0; }
 int  std3D_SetRenderList(intptr_t a1) { return 0; }
@@ -1087,8 +1091,14 @@ void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dst
         std3D_AddBitmapToTextureCache(pBmp, mipIdx, !(pBmp->palFmt & 1), 0);
     if (!pBmp->abLoadedToGPU[mipIdx]) return;
 
-    int winW, winH;
-    std3D_GetDrawableSize(&winW, &winH);
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int winW = presentW, winH = presentH;
+    if (jkGame_isDDraw)
+    {
+        int vpX, vpY;
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &winW, &winH);
+    }
 
     float internalWidth  = (float)Video_menuBuffer.format.width;
     float internalHeight = (float)Video_menuBuffer.format.height;
@@ -1166,8 +1176,14 @@ void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color
 {
     if (Main_bHeadless || !std3D_bHasInitted || !dstRect) return;
 
-    int winW, winH;
-    std3D_GetDrawableSize(&winW, &winH);
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int winW = presentW, winH = presentH;
+    if (jkGame_isDDraw)
+    {
+        int vpX, vpY;
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &winW, &winH);
+    }
 
     float internalWidth  = (float)Video_menuBuffer.format.width;
     float internalHeight = (float)Video_menuBuffer.format.height;
@@ -1215,13 +1231,16 @@ static void std3D_DrawUIRenderList(void)
         return;
     }
 
-    int winW, winH;
-    std3D_GetDrawableSize(&winW, &winH);
+    int presentW = 640, presentH = 480;
+    stdDisplay_GetPresentSize(&presentW, &presentH);
+    int vpX = 0, vpY = 0, vpW = presentW, vpH = presentH;
+    if (jkGame_isDDraw)
+        Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
 
-    glViewport(0, 0, winW, winH);
+    glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    glOrtho(0.0, (double)winW, (double)winH, 0.0, -1.0, 1.0);
+    glOrtho(0.0, (double)vpW, (double)vpH, 0.0, -1.0, 1.0);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 

@@ -1973,7 +1973,11 @@ void std3D_FreeResources() {
 
     std3D_bHasInitted = 0;
 }
-void std3D_InitializeViewport(rdRect *viewRect) {}
+void std3D_InitializeViewport(rdRect *viewRect)
+{
+    if (viewRect)
+        std3D_rectViewIdk = *viewRect;
+}
 int std3D_GetValidDimensions(int a1, int a2, int a3, int a4)
 {
     return 0;

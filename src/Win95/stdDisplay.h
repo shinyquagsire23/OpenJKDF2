@@ -57,6 +57,7 @@ void* stdDisplay_VBufferGetPixels(const tVBuffer* pVBuf);
 void stdDisplay_VBufferMarkDirty(tVBuffer* pVBuf, const rdRect* pRect);
 void stdDisplay_VBufferClearDirty(tVBuffer* pVBuf);
 int stdDisplay_VBufferResize(tVBuffer* pVBuf, uint32_t width, uint32_t height);
+void stdDisplay_GetPresentSize(int* outW, int* outH);
 
 #if !defined(SDL2_RENDER) && defined(WIN32)
 static int (*stdDisplay_DrawAndFlipGdi)(uint32_t) = (void*)stdDisplay_DrawAndFlipGdi_ADDR;
