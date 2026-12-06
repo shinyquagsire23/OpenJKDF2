@@ -20,6 +20,97 @@
 #include "stdPlatform.h"
 #include "jk.h"
 
+// Added: dynamic peer-created thing GUIDs (upper 16 bits != 0) whose removal
+// arrived before their DSS_CREATETHING. Kept in a single static ring-buffer
+// helper so callers only need reset/slot-forget hooks.
+//   op 0: reset all entries
+//   op 1: forget entries created by playerNum (guid >> 16 == playerNum + 1)
+//   op 2: record removed dynamic guid (flag: 1 = taken only, 0 = hard destroy)
+//   op 3: consume & check whether guid was already removed (flag: bRespawns)
+static int sithDSSThing_RemovedGuidOp(int op, int32_t guid, int flag)
+{
+    enum { SITH_REMOVED_GUID_CAP = 64 };
+    static int32_t s_guids[SITH_REMOVED_GUID_CAP];
+    static uint8_t s_takenOnly[SITH_REMOVED_GUID_CAP];
+    static int s_next = 0;
+
+    if ( op == 0 )
+    {
+        for (int i = 0; i < SITH_REMOVED_GUID_CAP; i++)
+        {
+            s_guids[i] = 0;
+            s_takenOnly[i] = 0;
+        }
+        s_next = 0;
+        return 0;
+    }
+
+    if ( op == 1 )
+    {
+        if ( guid < 0 )
+            return 0;
+        uint32_t prefix = (uint32_t)(guid + 1);
+        for (int i = 0; i < SITH_REMOVED_GUID_CAP; i++)
+        {
+            if ( s_guids[i] && (((uint32_t)s_guids[i] >> 16) == prefix) )
+            {
+                s_guids[i] = 0;
+                s_takenOnly[i] = 0;
+            }
+        }
+        return 0;
+    }
+
+    if ( (((uint32_t)guid >> 16) - 1u) >= (uint32_t)JKPLAYER_NUM_INFOS )
+        return 0;
+
+    if ( op == 2 )
+    {
+        for (int i = 0; i < SITH_REMOVED_GUID_CAP; i++)
+        {
+            if ( s_guids[i] == guid )
+            {
+                if ( !flag )
+                    s_takenOnly[i] = 0;
+                return 1;
+            }
+        }
+        s_guids[s_next] = guid;
+        s_takenOnly[s_next] = (uint8_t)(flag != 0);
+        s_next = (s_next + 1) % SITH_REMOVED_GUID_CAP;
+        return 1;
+    }
+
+    if ( op == 3 )
+    {
+        for (int i = 0; i < SITH_REMOVED_GUID_CAP; i++)
+        {
+            if ( s_guids[i] == guid )
+            {
+                int takenOnly = s_takenOnly[i];
+                s_guids[i] = 0;
+                s_takenOnly[i] = 0;
+                if ( takenOnly && flag )
+                    return 0;
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    return 0;
+}
+
+void sithDSSThing_ResetRemovedGuids(void)
+{
+    sithDSSThing_RemovedGuidOp(0, 0, 0);
+}
+
+void sithDSSThing_ForgetRemovedGuidsForSlot(int playerNum)
+{
+    sithDSSThing_RemovedGuidOp(1, playerNum, 0);
+}
+
 void sithDSSThing_Pos(SithThing *pThing, int toID, int dpFlags)
 {
     rdVector3 orient; // [esp+4h] [ebp-Ch] BYREF
@@ -197,7 +288,22 @@ int sithDSSThing_ProcessStateUpdate(SithMessage *pMsg)
     int id = NETMSG_POPS32();
     SithThing* pThing = sithThing_GetGuidThing(id);
     if ( !pThing )
+    {
+        // Added: if a destruction state sync arrives before DSS_CREATETHING
+        // for a dynamic thing, remember the GUID so the late create drops it.
+        if ( (((uint32_t)id >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS && pMsg->netMsg.msg_size >= 32 )
+        {
+            (void)NETMSG_POPS32();
+            (void)NETMSG_POPS32();
+            (void)NETMSG_POPS16();
+            (void)NETMSG_POPS16();
+            (void)NETMSG_POPVEC3();
+            uint32_t wireFlags = NETMSG_POPU32();
+            if ( wireFlags & SITH_TF_DESTROYED )
+                sithDSSThing_RemovedGuidOp(2, id, 0);
+        }
         return 0;
+    }
 
     // 1 for multiplayer hackfix:
 #if 0
@@ -213,6 +319,11 @@ int sithDSSThing_ProcessStateUpdate(SithMessage *pMsg)
 #endif
 
     if ( pThing->type == SITH_THING_FREE )
+        return 0;
+    // Added: never allow a late/duplicate DSS_SYNCTHING (e.g. kyle.cog's second
+    // SetCollideType sync or CreateBackpack's state sync) to overwrite and clear
+    // SITH_TF_DESTROYED, resurrecting a taken or expired pickup.
+    if ( pThing->flags & SITH_TF_DESTROYED )
         return 0;
     if ( !pThing->sector )
         return 0;
@@ -251,6 +362,8 @@ int sithDSSThing_ProcessStateUpdate(SithMessage *pMsg)
 
     SithPuppetClass* pAnimclass = pThing->pPuppetClass;
     pThing->flags = flags;
+    if ( pThing->type == SITH_THING_ITEM && pThing->msecLifeLeft > 0 && !(flags & SITH_TF_DESTROYED) )
+        pThing->itemParams.field_1E = 0;
     pThing->renderData.curGeoMode = (rdGeoMode_t)NETMSG_POPS32();
     if ( pAnimclass )
     {
@@ -1078,8 +1191,12 @@ int sithDSSThing_ProcessFullDescription(SithMessage *pMsg)
 
     if ( thing->flags & SITH_TF_CAPTURED )
     {
-        thing->pCog = sithCog_GetCogByIndex(NETMSG_POPS16());
-        thing->pCaptureCog = sithCog_GetCogByIndex(NETMSG_POPS16());
+        // Fixed: preserve 0x8000 static-world COG indices instead of sign-extending
+        // them negative (which wiped pCog to NULL on late join / full sync).
+        int16_t cogIdx = NETMSG_POPS16();
+        int16_t capCogIdx = NETMSG_POPS16();
+        thing->pCog = (cogIdx == -1) ? NULL : sithCog_GetCogByIndex((uint16_t)cogIdx);
+        thing->pCaptureCog = (capCogIdx == -1) ? NULL : sithCog_GetCogByIndex((uint16_t)capCogIdx);
     }
 
     // MOTS added
@@ -1399,11 +1516,17 @@ void sithDSSThing_Take(SithThing *pItem, SithThing *pThing, int outstream)
     pItemThing2 = sithThing_GetGuidThing(itemThingId);
     if ( !pItemThing2 && sithNet_isServer )
     {
+        // Fixed: sithComm_netMsgTmp.netMsg.idx is stale on this local path;
+        // broadcast cleanup and destroy unindexed dynamic items locally.
+        int isDynamic = (((uint32_t)itemThingId >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS;
+        int toId = isDynamic ? -1 : sithComm_netMsgTmp.netMsg.idx;
+        if ( isDynamic )
+            pItem->flags |= SITH_TF_DESTROYED;
         sithComm_netMsgTmp.pktData[0] = itemThingId;
         sithComm_netMsgTmp.netMsg.flag_maybe = 0;
         sithComm_netMsgTmp.netMsg.cogMsgId = DSS_DESTROYTHING;
         sithComm_netMsgTmp.netMsg.msg_size = 4;
-        sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, sithComm_netMsgTmp.netMsg.idx, 255, 1);
+        sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, toId, 255, 1);
         return;
     }
     pActor2 = sithThing_GetGuidThing(sithComm_netMsgTmp.pktData[1]);
@@ -1436,14 +1559,24 @@ int sithDSSThing_ProcessTake(SithMessage *pMsg)
 
     v1 = pMsg->pktData[0];
     v2 = sithThing_GetGuidThing(v1);
-    if ( !v2 && sithNet_isServer )
+    if ( !v2 )
     {
-        v6 = pMsg->netMsg.idx;
-        sithComm_netMsgTmp.pktData[0] = v1;
-        sithComm_netMsgTmp.netMsg.flag_maybe = 0;
-        sithComm_netMsgTmp.netMsg.cogMsgId = DSS_DESTROYTHING;
-        sithComm_netMsgTmp.netMsg.msg_size = 4;
-        sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v6, 255, 1);
+        if ( sithNet_isServer )
+        {
+            int isDynamic = (((uint32_t)v1 >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS;
+            v6 = isDynamic ? -1 : pMsg->netMsg.idx;
+            if ( isDynamic )
+                sithDSSThing_RemovedGuidOp(2, v1, 0);
+            sithComm_netMsgTmp.pktData[0] = v1;
+            sithComm_netMsgTmp.netMsg.flag_maybe = 0;
+            sithComm_netMsgTmp.netMsg.cogMsgId = DSS_DESTROYTHING;
+            sithComm_netMsgTmp.netMsg.msg_size = 4;
+            sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v6, 255, 1);
+        }
+        else if ( pMsg->netMsg.cogMsgId == DSS_TAKEITEM2 )
+        {
+            sithDSSThing_RemovedGuidOp(2, v1, 1);
+        }
         return 0;
     }
     if (pMsg->pktData[1] == -1) // MOTS added
@@ -1454,8 +1587,27 @@ int sithDSSThing_ProcessTake(SithMessage *pMsg)
     {
         if ( pMsg->netMsg.cogMsgId == DSS_TAKEITEM1 )
         {
-            if ( v2->type != SITH_THING_ITEM || (v2->flags & (SITH_TF_DISABLED|SITH_TF_DESTROYED)) != 0 )
+            if ( v2->type != SITH_THING_ITEM )
                 return 1;
+            if ( v2->flags & SITH_TF_DESTROYED )
+            {
+                if ( sithNet_isServer )
+                {
+                    v6 = ((((uint32_t)v1 >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS) ? -1 : pMsg->netMsg.idx;
+                    sithComm_netMsgTmp.pktData[0] = v1;
+                    sithComm_netMsgTmp.netMsg.flag_maybe = 0;
+                    sithComm_netMsgTmp.netMsg.cogMsgId = DSS_DESTROYTHING;
+                    sithComm_netMsgTmp.netMsg.msg_size = 4;
+                    sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v6, 255, 1);
+                }
+                return 1;
+            }
+            if ( v2->flags & SITH_TF_DISABLED )
+            {
+                if ( sithNet_isServer )
+                    sithDSSThing_UpdateState(v2, pMsg->netMsg.idx, 255);
+                return 1;
+            }
             pMsg->netMsg.cogMsgId = DSS_TAKEITEM2;
             sithComm_SendMsgToPlayer(pMsg, -1, 1, 1);
         }
@@ -1494,33 +1646,54 @@ int sithDSSThing_ProcessCreateThing(SithMessage *pMsg)
     NETMSG_IN_START(pMsg);
 
     SithThing* pCreated = NULL;
-    SithThing* pThing = sithTemplate_GetTemplateByIndex(NETMSG_POPS16());
+    // Fixed: read template index unsigned so 0x8000 static-world templates work.
+    SithThing* pThing = sithTemplate_GetTemplateByIndex(NETMSG_POPU16());
     if ( pThing )
     {
+        int bRespawns = (pThing->type == SITH_THING_ITEM) && ((pThing->itemParams.flags & SITH_ITEM_RESPAWN_MP) != 0);
         int pThing2Id = NETMSG_POPS32();
         if ( pThing2Id < 0 )
         {
-            SithSector* pSector = sithSector_GetPtrFromIdx(NETMSG_POPS16());
+            // Fixed: sithDSSThing_CreateThing sends pSector->id as 32 bits
+            // (matching JKM.EXE and tristamus/OpenJKDF2 f5897224). Reading 16
+            // bits shifted pos, rot, and newGuid by two bytes for CreateThingAtPos
+            // items such as Force-Pulled weapons.
+            SithSector* pSector = sithSector_GetPtrFromIdx(NETMSG_POPS32());
             if ( !pSector )
                 return 0;
             rdVector3 pos = NETMSG_POPVEC3();
             rdVector3 rot = NETMSG_POPVEC3();
+            int32_t newGuid = NETMSG_POPS32();
+            if ( sithDSSThing_RemovedGuidOp(3, newGuid, bRespawns) )
+                return 1;
+            if ( (((uint32_t)newGuid >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS && sithThing_GetGuidThing(newGuid) )
+                return 0;
             rdMatrix_BuildRotate34(&lookOrient, &rot);
             pCreated = sithThing_CreateThingAtPos(pThing, &pos, &lookOrient, pSector, 0);
+            if ( pCreated )
+            {
+                pCreated->guid = newGuid;
+                pCreated->flags |= SITH_TF_INVULN;
+                return 1;
+            }
         }
         else
         {
             SithThing* pThing2 = sithThing_GetGuidThing(pThing2Id);
             if ( !pThing2 )
                 return 0;
+            int32_t newGuid = NETMSG_POPS32();
+            if ( sithDSSThing_RemovedGuidOp(3, newGuid, bRespawns) )
+                return 1;
+            if ( (((uint32_t)newGuid >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS && sithThing_GetGuidThing(newGuid) )
+                return 0;
             pCreated = sithThing_CreateThing(pThing, pThing2);
-        }
-
-        if ( pCreated )
-        {
-            pCreated->guid = NETMSG_POPS32();
-            pCreated->flags |= SITH_TF_INVULN;
-            return 1;
+            if ( pCreated )
+            {
+                pCreated->guid = newGuid;
+                pCreated->flags |= SITH_TF_INVULN;
+                return 1;
+            }
         }
     }
     return 0;
@@ -1540,12 +1713,14 @@ int sithDSSThing_ProcessDestroyThing(SithMessage *pMsg)
 {
     NETMSG_IN_START(pMsg);
 
-    SithThing* pThing = sithThing_GetGuidThing(NETMSG_POPS32());
+    int32_t guid = NETMSG_POPS32();
+    SithThing* pThing = sithThing_GetGuidThing(guid);
     if ( pThing )
     {
         sithThing_DestroyThing(pThing);
         return 1;
     }
+    sithDSSThing_RemovedGuidOp(2, guid, 0);
     return 0;
 }
 
@@ -1615,11 +1790,12 @@ int sithDSSThing_ProcessMOTSNew1(SithMessage *msg)
 
     NETMSG_IN_START(msg);
 
-    psVar1 = sithTemplate_GetTemplateByIndex(NETMSG_POPS16());
+    psVar1 = sithTemplate_GetTemplateByIndex(NETMSG_POPU16());
     if (psVar1 == NULL) 
     {
         return 0;
     }
+    int bRespawns = (psVar1->type == SITH_THING_ITEM) && ((psVar1->itemParams.flags & SITH_ITEM_RESPAWN_MP) != 0);
     guid = NETMSG_POPS32();
     puVar4 = NETMSG_POPS32();
     if (guid < 0)
@@ -1637,8 +1813,12 @@ int sithDSSThing_ProcessMOTSNew1(SithMessage *msg)
 
         uVar3 = NETMSG_POPS32();
         psVar2 = sithThing_GetGuidThing(NETMSG_POPS32());
+        if ( sithDSSThing_RemovedGuidOp(3, (int32_t)uVar3, bRespawns) )
+            return 1;
+        if ( (((uint32_t)uVar3 >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS && sithThing_GetGuidThing((int32_t)uVar3) )
+            return 0;
         psVar1 = sithThing_CreateThingAtPos(psVar1,&local_3c,&local_30,sector,psVar2);
-        if (!rdVector_IsZero3(&local_54))
+        if (psVar1 && !rdVector_IsZero3(&local_54))
         {
             rdVector_Normalize3Acc(&local_54);
             rdMatrix_BuildFromLook34(&psVar1->orient,&local_54);
@@ -1651,8 +1831,12 @@ int sithDSSThing_ProcessMOTSNew1(SithMessage *msg)
         {
             return 0;
         }
-        psVar1 = sithThing_CreateThing(psVar1,psVar2);
         uVar3 = puVar4;
+        if ( sithDSSThing_RemovedGuidOp(3, (int32_t)uVar3, bRespawns) )
+            return 1;
+        if ( (((uint32_t)uVar3 >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS && sithThing_GetGuidThing((int32_t)uVar3) )
+            return 0;
+        psVar1 = sithThing_CreateThing(psVar1,psVar2);
     }
 
     if (psVar1 == NULL)

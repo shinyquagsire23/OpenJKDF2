@@ -223,6 +223,7 @@ int sithMulti_Startup()
     sithSector_numModifiedSectors = 0;
     sithNet_bNeedsFullThingSyncForLeaveJoin = 0;
     sithComm_ClearMsgTmpBuf();
+    sithDSSThing_ResetRemovedGuids();
     if ( stdComm_bIsServer )
     {
         return sithMulti_StartupServer();
@@ -248,6 +249,7 @@ void sithMulti_Shutdown()
     sithNet_isServer = 0;
     sithMessage_g_inputstream &= ~1u;
     sithEvent_RegisterTask(2, 0, 0, 0);
+    sithDSSThing_ResetRemovedGuids();
     stdComm_Close();
     stdComm_CloseConnection();
 }
@@ -889,6 +891,8 @@ int sithMulti_ProcessSyncPlayers(SithMessage *pMsg)
         if ( (v6->flags & 4) != 0 )
         {
             v8 = NETMSG_POPS32();
+            if ( v6->playerNetId && v6->playerNetId != (uint32_t)v8 )
+                sithDSSThing_ForgetRemovedGuidsForSlot(v3); // Added: old slot's dynamic GUIDs won't recur
             v6->playerNetId = v8;
             if ( (v6->flags & 1) == 0 || (v7 & 1) != 0 || (g_submodeFlags & 8) != 0 )
             {
@@ -937,6 +941,10 @@ int sithMulti_ProcessSyncPlayers(SithMessage *pMsg)
             v6->numSuicides = NETMSG_POPS16();
             v6->teamNum = NETMSG_POPS16();
             v6->score = NETMSG_POPS16();
+        }
+        else if ( v7 & (1 | 4) )
+        {
+            sithDSSThing_ForgetRemovedGuidsForSlot(v3); // Added: slot vacated mid-sync or left
         }
     }
     if (sithNet_MultiModeFlags & MULTIMODEFLAG_TEAMS)
@@ -1012,7 +1020,10 @@ LABEL_10:
         sithSoundClass_StopSound(jkPlayer_playerInfos[v3].pLocalPlayer, 0);
         sithPlayer_Startup(v3);
         if ( sithNet_isServer )
+        {
+            sithNet_bSyncScores = 1; // Added: let peers clear the vacated slot promptly
             sithCog_BroadcastMessage(SITH_MESSAGE_LEAVE, 3, jkPlayer_playerInfos[v3].pLocalPlayer->idx, 0, v3);
+        }
     }
 }
 
