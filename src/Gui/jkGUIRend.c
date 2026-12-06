@@ -17,6 +17,8 @@
 #include "Primitives/rdRect.h"
 #include "Gui/jkGUI.h"
 #include "Gui/jkGUIDialog.h"   // Added: PNG menu background support
+#include "Win95/Video.h"
+#include "Main/Main.h"
 #include "stdPlatform.h"
 #include "jk.h"
 #include "types.h"
@@ -55,127 +57,69 @@ int jkGuiRend_IsMenuActive(void)
 }
 static int32_t jkGuiRend_fillColor = 0;
 
-// Added: PNG menu background support
-#define JKGUI_PNG_MASK_WIDTH 640
-#define JKGUI_PNG_MASK_HEIGHT 480
-
-// Added: PNG menu background support
+// Added: Layered PNG menu background & retained HD PNG font glyph state
 int jkGuiRend_PngIsMenuBuffer(tVBuffer* vbuf)
 {
     return vbuf != NULL && vbuf == jkGuiRend_menuBuffer;
 }
 
-static uint8_t jkGuiRend_pngMask[JKGUI_PNG_MASK_WIDTH * JKGUI_PNG_MASK_HEIGHT];
+#ifdef SDL2_RENDER
+#define JKGUI_MAX_OPAQUE_SUBRECTS 8
+#define JKGUI_MAX_PNG_FONT_GLYPHS 4096
 
-// Added: PNG menu background support
-void jkGuiRend_PngMaskClear(void)
+typedef struct jkGuiPngFontGlyph
 {
-    memset(jkGuiRend_pngMask, 0, sizeof(jkGuiRend_pngMask));
-}
+    stdBitmap* fontBitmap;
+    int srcX;
+    int srcY;
+    int srcW;
+    int srcH;
+    int dstX;
+    int dstY;
+    int dstW;
+    int dstH;
+    int active;
+} jkGuiPngFontGlyph;
 
-// Added: PNG menu background support
-void jkGuiRend_PngMaskSetPixel(int x, int y)
+static stdBitmap* jkGuiRend_pPngBgBitmap = NULL;
+static char jkGuiRend_pngBgCurrentPath[256] = {0};
+static rdRect jkGuiRend_aOpaqueSubrects[JKGUI_MAX_OPAQUE_SUBRECTS];
+static int jkGuiRend_numOpaqueSubrects = 0;
+static jkGuiPngFontGlyph jkGuiRend_aPngFontGlyphs[JKGUI_MAX_PNG_FONT_GLYPHS];
+static int jkGuiRend_numPngFontGlyphs = 0;
+
+static void jkGuiRend_FreePngBackground(void)
 {
-    if (x < 0 || x >= JKGUI_PNG_MASK_WIDTH ||
-        y < 0 || y >= JKGUI_PNG_MASK_HEIGHT)
+    if (jkGuiRend_pPngBgBitmap)
     {
-        return;
+        stdBitmap_Free(jkGuiRend_pPngBgBitmap);
+        jkGuiRend_pPngBgBitmap = NULL;
     }
-
-    jkGuiRend_pngMask[y * JKGUI_PNG_MASK_WIDTH + x] = 255;
+    jkGuiRend_pngBgCurrentPath[0] = '\0';
 }
 
-// Added: PNG menu background support
-// Mark an opaque GUI region as foreground over the PNG background.
-void jkGuiRend_PngMaskSetRect(int x, int y, int width, int height)
+static int jkGuiRend_HasActivePngBackground(void)
 {
-    if (width <= 0 || height <= 0)
-        return;
-
-    int x1 = x < 0 ? 0 : x;
-    int y1 = y < 0 ? 0 : y;
-    int x2 = x + width;
-    int y2 = y + height;
-
-    if (x2 > JKGUI_PNG_MASK_WIDTH)
-        x2 = JKGUI_PNG_MASK_WIDTH;
-
-    if (y2 > JKGUI_PNG_MASK_HEIGHT)
-        y2 = JKGUI_PNG_MASK_HEIGHT;
-
-    for (int row = y1; row < y2; row++)
-    {
-        if (x2 > x1)
-        {
-            memset(
-                &jkGuiRend_pngMask[row * JKGUI_PNG_MASK_WIDTH + x1],
-                255,
-                x2 - x1
-            );
-        }
-    }
+    return !Main_bHeadless &&
+           jkGuiRend_pPngBgBitmap != NULL &&
+           jkGuiRend_pPngBgBitmap->pPngRgbaData != NULL &&
+           !jkGuiRend_pPngBgBitmap->bPngUploadFailed;
 }
 
-// Added: PNG menu background support
-void jkGuiRend_PngMaskClearRect(int x, int y, int width, int height)
+static const char* jkGuiRend_ResolveMenuBmPath(jkGuiMenu* menu)
 {
-    if (width <= 0 || height <= 0)
-        return;
-
-    int x1 = x < 0 ? 0 : x;
-    int y1 = y < 0 ? 0 : y;
-    int x2 = x + width;
-    int y2 = y + height;
-
-    if (x2 > JKGUI_PNG_MASK_WIDTH)
-        x2 = JKGUI_PNG_MASK_WIDTH;
-
-    if (y2 > JKGUI_PNG_MASK_HEIGHT)
-        y2 = JKGUI_PNG_MASK_HEIGHT;
-
-    for (int row = y1; row < y2; row++)
-    {
-        if (x2 > x1)
-        {
-            memset(
-                &jkGuiRend_pngMask[row * JKGUI_PNG_MASK_WIDTH + x1],
-                0,
-                x2 - x1
-            );
-        }
-    }
-}
-
-// Added: PNG menu background support
-const uint8_t* jkGuiRend_PngMaskGetData(void)
-{
-    return jkGuiRend_pngMask;
-}
-
-// Added: PNG menu background support
-const char* jkGuiRend_PngGetBackgroundPath(void)
-{
-    jkGuiMenu* menu = jkGuiRend_activeMenu;
-
     if (!menu)
         return NULL;
 
-    // Added: PNG menu background support
-    // Standard dialogs retain the last recognized menu background.
     if (jkGuiDialog_IsPngPanelMenu(menu))
         return jkGuiRend_pngLastBackgroundPath;
 
 #ifdef STDBITMAP_PARTIAL_LOAD
-    // Match the menu's original background bitmap.
-    // Do not use a texture override as a PNG background.
     if (!menu->pBgBitmap)
 #else
-    // Non-partial-load builds store the background as a VBuffer.
     if (!menu->texture)
 #endif
     {
-        // Added: PNG menu background support
-        // Clear the cached background when an ordinary menu has none.
         jkGuiRend_pngLastBackgroundPath = NULL;
         return NULL;
     }
@@ -183,25 +127,259 @@ const char* jkGuiRend_PngGetBackgroundPath(void)
     for (int i = 0; i < 35; i++)
     {
         stdBitmap* bitmap = jkGui_stdBitmaps[i];
-
         if (!bitmap)
             continue;
 
 #ifdef STDBITMAP_PARTIAL_LOAD
         if (menu->pBgBitmap == bitmap)
 #else
-        if (bitmap->mipSurfaces[0] == menu->texture)
+        if (bitmap->mipSurfaces && bitmap->mipSurfaces[0] == menu->texture)
 #endif
         {
-            // Added: PNG menu background support
             jkGuiRend_pngLastBackgroundPath = jkGui_aBitmaps[i];
             return jkGuiRend_pngLastBackgroundPath;
         }
     }
-    // Added: PNG menu background support
-    // Prevent unrelated dialogs from inheriting an obsolete background.
+
     jkGuiRend_pngLastBackgroundPath = NULL;
     return NULL;
+}
+
+static void jkGuiRend_SyncMenuPngBackground(jkGuiMenu* menu)
+{
+    const char* bmPath = jkGuiRend_ResolveMenuBmPath(menu);
+    char pngPath[256] = {0};
+
+    if (!Main_bHeadless && bmPath && bmPath[0])
+    {
+        const char* filename = strrchr(bmPath, '\\');
+        if (!filename)
+            filename = strrchr(bmPath, '/');
+        filename = filename ? filename + 1 : bmPath;
+
+        stdString_snprintf(pngPath, sizeof(pngPath), "RESOURCE/ui/bm/%s", filename);
+        char* extension = strrchr(pngPath, '.');
+        if (extension && __strcmpi(extension, ".bm") == 0)
+            strcpy(extension, ".png");
+        else
+            pngPath[0] = '\0';
+    }
+
+    if (strcmp(jkGuiRend_pngBgCurrentPath, pngPath) == 0)
+        return;
+
+    jkGuiRend_FreePngBackground();
+    stdString_SafeStrCopy(jkGuiRend_pngBgCurrentPath, pngPath, sizeof(jkGuiRend_pngBgCurrentPath));
+
+    if (!pngPath[0])
+        return;
+
+    jkGuiRend_pPngBgBitmap = stdBitmap_NewFromPng(pngPath, 1);
+    if (jkGuiRend_pPngBgBitmap)
+    {
+        stdPlatform_Printf(
+            "PNG menu background loaded: %s (%dx%d)\n",
+            pngPath,
+            jkGuiRend_pPngBgBitmap->pngWidth,
+            jkGuiRend_pPngBgBitmap->pngHeight
+        );
+    }
+}
+
+void jkGuiRend_ClearPngFontGlyphs(void)
+{
+    jkGuiRend_numPngFontGlyphs = 0;
+}
+
+void jkGuiRend_InvalidatePngFontGlyphs(const rdRect* rect)
+{
+    if (!rect || rect->width <= 0 || rect->height <= 0)
+        return;
+
+    const int left = rect->x;
+    const int top = rect->y;
+    const int right = left + rect->width;
+    const int bottom = top + rect->height;
+
+    for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
+    {
+        jkGuiPngFontGlyph* g = &jkGuiRend_aPngFontGlyphs[i];
+        if (!g->active)
+            continue;
+        if (g->dstX < right && (g->dstX + g->dstW) > left &&
+            g->dstY < bottom && (g->dstY + g->dstH) > top)
+        {
+            g->active = 0;
+        }
+    }
+}
+
+void jkGuiRend_InvalidateFontAtlas(const stdBitmap* fontBitmap)
+{
+    if (!fontBitmap)
+        return;
+    for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
+    {
+        if (jkGuiRend_aPngFontGlyphs[i].fontBitmap == fontBitmap)
+        {
+            jkGuiRend_aPngFontGlyphs[i].active = 0;
+            jkGuiRend_aPngFontGlyphs[i].fontBitmap = NULL;
+        }
+    }
+}
+
+int jkGuiRend_RecordMenuFontGlyph(tVBuffer* dest, stdBitmap* fontBitmap, int destX, int destY, const rdRect* srcRect)
+{
+    if (Main_bHeadless || !jkGuiRend_PngIsMenuBuffer(dest) || !fontBitmap || !srcRect)
+        return 0;
+    if (!jkGuiRend_IsMenuActive() || jkCutscene_isRendering || jkGame_isDDraw)
+        return 0;
+    if (!fontBitmap->pPngRgbaData || fontBitmap->bPngUploadFailed || !fontBitmap->mipSurfaces || !fontBitmap->mipSurfaces[0])
+        return 0;
+    if (srcRect->width <= 0 || srcRect->height <= 0 || srcRect->x < 0 || srcRect->y < 0)
+        return 0;
+    if ((long long)srcRect->x + srcRect->width > fontBitmap->mipSurfaces[0]->format.width ||
+        (long long)srcRect->y + srcRect->height > fontBitmap->mipSurfaces[0]->format.height)
+    {
+        return 0;
+    }
+
+    jkGuiPngFontGlyph* slot = NULL;
+    for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
+    {
+        if (!jkGuiRend_aPngFontGlyphs[i].active)
+        {
+            slot = &jkGuiRend_aPngFontGlyphs[i];
+            break;
+        }
+    }
+    if (!slot)
+    {
+        if (jkGuiRend_numPngFontGlyphs >= JKGUI_MAX_PNG_FONT_GLYPHS)
+            return 0;
+        slot = &jkGuiRend_aPngFontGlyphs[jkGuiRend_numPngFontGlyphs++];
+    }
+
+    slot->fontBitmap = fontBitmap;
+    slot->srcX = srcRect->x;
+    slot->srcY = srcRect->y;
+    slot->srcW = srcRect->width;
+    slot->srcH = srcRect->height;
+    slot->dstX = destX;
+    slot->dstY = destY;
+    slot->dstW = srcRect->width;
+    slot->dstH = srcRect->height;
+    slot->active = 1;
+    return 1;
+}
+
+void jkGuiRend_NotifyPngUploadFailed(stdBitmap* pBmp)
+{
+    (void)pBmp;
+    jkGuiRend_bIsSurfaceValid = 0;
+    jkGuiRend_InvalidateGdi();
+}
+
+int jkGuiRend_EmitMenuBackground(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData)
+{
+    if (!emitQuad || !jkGuiRend_IsMenuActive() || jkCutscene_isRendering || jkGame_isDDraw)
+        return 0;
+    if (!jkGuiRend_HasActivePngBackground())
+        return 0;
+
+    uint32_t bgTexId = std3D_EnsureBitmapPngLoaded(jkGuiRend_pPngBgBitmap);
+    if (!bgTexId)
+        return 0;
+
+    flex_t bx0, by0, bx1, by1, bu0, bv0, bu1, bv1;
+    Video_CalcPngMenuBackgroundQuad(
+        presentW, presentH,
+        jkGuiRend_pPngBgBitmap->pngWidth, jkGuiRend_pPngBgBitmap->pngHeight,
+        &bx0, &by0, &bx1, &by1, &bu0, &bv0, &bu1, &bv1
+    );
+    emitQuad(bgTexId, bx0, by0, bx1, by1, bu0, bv0, bu1, bv1, 255, 255, 255, 255, userData);
+
+    if (jkGuiRend_numOpaqueSubrects > 0)
+    {
+        flex_t menuX, menuY, menuW, menuH;
+        Video_GetMenuViewport(presentW, presentH, &menuX, &menuY, &menuW, &menuH);
+        flex_t scaleX = menuW / (flex_t)640.0;
+        flex_t scaleY = menuH / (flex_t)480.0;
+        const rdColor24* pal0 = &stdDisplay_masterPalette[0];
+
+        for (int i = 0; i < jkGuiRend_numOpaqueSubrects; i++)
+        {
+            const rdRect* r = &jkGuiRend_aOpaqueSubrects[i];
+            flex_t rx0 = menuX + (flex_t)r->x * scaleX;
+            flex_t ry0 = menuY + (flex_t)r->y * scaleY;
+            flex_t rx1 = rx0 + (flex_t)r->width * scaleX;
+            flex_t ry1 = ry0 + (flex_t)r->height * scaleY;
+            // texId == 0 signals solid-color 1x1 white texture fill
+            emitQuad(0, rx0, ry0, rx1, ry1, (flex_t)0.0, (flex_t)0.0, (flex_t)1.0, (flex_t)1.0, pal0->r, pal0->g, pal0->b, 255, userData);
+        }
+    }
+
+    return 1;
+}
+
+void jkGuiRend_EmitPngFontGlyphs(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData)
+{
+    if (!emitQuad || jkGuiRend_numPngFontGlyphs <= 0)
+        return;
+    if (!jkGuiRend_IsMenuActive() || jkCutscene_isRendering || jkGame_isDDraw)
+        return;
+
+    flex_t menuX, menuY, menuW, menuH;
+    Video_GetMenuViewport(presentW, presentH, &menuX, &menuY, &menuW, &menuH);
+    flex_t scaleX = menuW / (flex_t)640.0;
+    flex_t scaleY = menuH / (flex_t)480.0;
+
+    for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
+    {
+        const jkGuiPngFontGlyph* g = &jkGuiRend_aPngFontGlyphs[i];
+        if (!g->active || !g->fontBitmap || !g->fontBitmap->mipSurfaces || !g->fontBitmap->mipSurfaces[0])
+            continue;
+
+        uint32_t texId = std3D_EnsureBitmapPngLoaded(g->fontBitmap);
+        if (!texId)
+            continue;
+
+        flex_t origW = (flex_t)g->fontBitmap->mipSurfaces[0]->format.width;
+        flex_t origH = (flex_t)g->fontBitmap->mipSurfaces[0]->format.height;
+        if (origW < (flex_t)1.0 || origH < (flex_t)1.0)
+            continue;
+
+        flex_t u0 = (flex_t)g->srcX / origW;
+        flex_t v0 = (flex_t)g->srcY / origH;
+        flex_t u1 = (flex_t)(g->srcX + g->srcW) / origW;
+        flex_t v1 = (flex_t)(g->srcY + g->srcH) / origH;
+
+        flex_t x0 = menuX + (flex_t)g->dstX * scaleX;
+        flex_t y0 = menuY + (flex_t)g->dstY * scaleY;
+        flex_t x1 = x0 + (flex_t)g->dstW * scaleX;
+        flex_t y1 = y0 + (flex_t)g->dstH * scaleY;
+
+        emitQuad(texId, x0, y0, x1, y1, u0, v0, u1, v1, 255, 255, 255, 255, userData);
+    }
+}
+#endif // SDL2_RENDER
+
+void jkGuiRend_AddOpaqueSubrect(const rdRect* rect)
+{
+#ifdef SDL2_RENDER
+    if (!rect || rect->width <= 0 || rect->height <= 0 || !jkGuiRend_HasActivePngBackground())
+        return;
+    for (int i = 0; i < jkGuiRend_numOpaqueSubrects; i++)
+    {
+        const rdRect* cur = &jkGuiRend_aOpaqueSubrects[i];
+        if (cur->x == rect->x && cur->y == rect->y && cur->width == rect->width && cur->height == rect->height)
+            return;
+    }
+    if (jkGuiRend_numOpaqueSubrects < JKGUI_MAX_OPAQUE_SUBRECTS)
+        jkGuiRend_aOpaqueSubrects[jkGuiRend_numOpaqueSubrects++] = *rect;
+#else
+    (void)rect;
+#endif
 }
 
 static int32_t jkGuiRend_paletteChecksum = 0;
@@ -232,54 +410,55 @@ void jkGuiRend_CopyVBuffer(jkGuiMenu* menu, rdRect* rect)
 {
     if (g_app_suspended && !jkGuiRend_bIsSurfaceValid)
     {
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
-        // Added: PNG font replacement - track background restoration.
+#ifdef SDL2_RENDER
         int pngFontBackgroundRestored = 0;
-#endif
-        // Added: PNG menu background support
-        // Preserve the dialog panel mask during partial redraws.
-        if (rect && !jkGuiDialog_IsPngPanelMenu(menu))
+        if (!jkGuiDialog_IsPngPanelMenu(menu) && jkGuiRend_HasActivePngBackground())
         {
-            jkGuiRend_PngMaskClearRect(
-                rect->x,
-                rect->y,
-                rect->width,
-                rect->height
-            );
+            rdRect fallback = {0, 0, 640, 480};
+            const rdRect* clearRect = rect ? rect : &fallback;
+            stdDisplay_VBufferFill(jkGuiRend_menuBuffer, 0, (rdRect*)clearRect);
+#ifdef NO_JK_MMAP
+            std3D_InvalidateVBufferComposite(jkGuiRend_menuBuffer, clearRect);
+#endif
+            if (rect)
+                jkGuiRend_InvalidatePngFontGlyphs(rect);
+            else
+                jkGuiRend_ClearPngFontGlyphs();
+            return;
         }
+#endif
 #ifdef STDBITMAP_PARTIAL_LOAD
         if (menu->pBgBitmap) {
             stdBitmap_EnsureData(menu->pBgBitmap);
 
             if (menu->pBgBitmap->mipSurfaces[0]) {
-                stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pBgBitmap->mipSurfaces[0], rect->x, rect->y, rect, 0);
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
-                // Added: PNG font replacement - track successful background restoration.
+                stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pBgBitmap->mipSurfaces[0], rect ? rect->x : 0, rect ? rect->y : 0, rect, 0);
+#ifdef SDL2_RENDER
                 pngFontBackgroundRestored = 1;
 #endif
             }
         }
         else if (menu->pTextureOverride) {
-            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pTextureOverride, rect->x, rect->y, rect, 0);   
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
-            // Added: PNG font replacement - track successful background restoration.
+            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pTextureOverride, rect ? rect->x : 0, rect ? rect->y : 0, rect, 0);   
+#ifdef SDL2_RENDER
             pngFontBackgroundRestored = 1;
 #endif
         }
 #else
         if (menu->texture) {
-            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->texture, rect->x, rect->y, rect, 0);
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
-            // Added: PNG font replacement - track successful background restoration.
+            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->texture, rect ? rect->x : 0, rect ? rect->y : 0, rect, 0);
+#ifdef SDL2_RENDER
             pngFontBackgroundRestored = 1;
 #endif
         }
 #endif
-        // Added: PNG font replacement - invalidate restored glyphs.
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
-        if (pngFontBackgroundRestored && rect)
+#ifdef SDL2_RENDER
+        if (pngFontBackgroundRestored)
         {
-            std3D_InvalidatePngFontGlyphs(rect);
+            if (rect)
+                jkGuiRend_InvalidatePngFontGlyphs(rect);
+            else
+                jkGuiRend_ClearPngFontGlyphs();
         }
 #endif
     }
@@ -431,28 +610,6 @@ LABEL_22:
     }
 
     stdDisplay_VBufferUnlock(vbuf);
-
-    // Added: PNG menu background support
-    if (jkGuiRend_PngIsMenuBuffer(vbuf) && rect &&
-        rect->width > 0 && rect->height > 0)
-    {
-        int left = rect->x;
-        int top = rect->y;
-        int right = rect->x + rect->width - 1;
-        int bottom = rect->y + rect->height - 1;
-
-        for (int x = left; x <= right; x++)
-        {
-            jkGuiRend_PngMaskSetPixel(x, top);
-            jkGuiRend_PngMaskSetPixel(x, bottom);
-        }
-
-        for (int y = top; y <= bottom; y++)
-        {
-            jkGuiRend_PngMaskSetPixel(left, y);
-            jkGuiRend_PngMaskSetPixel(right, y);
-        }
-    }
 }
 
 void jkGuiRend_UpdateDrawMenu(jkGuiMenu *menu)
@@ -486,72 +643,53 @@ void jkGuiRend_Paint(jkGuiMenu *menu)
     stdControl_ShowMouseCursor(0);
     stdDisplay_SetMasterPalette(jkGuiRend_palette);
 
-    // Added: PNG menu background support
-    // Preserve the underlying menu mask when painting a dialog.
+#ifdef SDL2_RENDER
     int isPngPanelMenu = jkGuiDialog_IsPngPanelMenu(menu);
-
-    if (!isPngPanelMenu)
-    {
-        jkGuiRend_PngMaskClear();
-    }
-
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
-    // Added: PNG font replacement - preserve underlying menu glyphs
-    // outside the dialog panel.
+    jkGuiRend_SyncMenuPngBackground(menu);
     if (isPngPanelMenu)
     {
         rdRect panelRect;
-
-        jkGuiDialog_GetPngPanelRect(
-            &panelRect.x,
-            &panelRect.y,
-            &panelRect.width,
-            &panelRect.height
-        );
-
-        std3D_InvalidatePngFontGlyphs(&panelRect);
+        jkGuiDialog_GetPngPanelRect(&panelRect.x, &panelRect.y, &panelRect.width, &panelRect.height);
+        jkGuiRend_InvalidatePngFontGlyphs(&panelRect);
+        jkGuiRend_AddOpaqueSubrect(&panelRect);
     }
     else
     {
-        std3D_ClearPngFontGlyphs();
+        jkGuiRend_numOpaqueSubrects = 0;
+        jkGuiRend_ClearPngFontGlyphs();
     }
 #endif
 
 #ifndef TARGET_RETRO_HOMEBREW
-#ifdef STDBITMAP_PARTIAL_LOAD
-    if (menu->pBgBitmap) {
-        stdBitmap_EnsureData(menu->pBgBitmap);
-
-        if (menu->pBgBitmap->mipSurfaces[0]) {
-            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pBgBitmap->mipSurfaces[0], 0, 0, 0, 0);
-        }
-    }
-    else if (menu->pTextureOverride) {
-        stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pTextureOverride, 0, 0, 0, 0);
-
-        // Added: PNG menu background support
-        // Preserve the original dialog panel over the PNG background.
-        if (jkGuiDialog_IsPngPanelMenu(menu))
-        {
-            int x, y, width, height;
-            jkGuiDialog_GetPngPanelRect(&x, &y, &width, &height);
-            jkGuiRend_PngMaskSetRect(x, y, width, height);
-        }
-    }
-#else
-    if (menu->texture) {
-        stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->texture, 0, 0, 0, 0);
-
-        // Added: PNG menu background support
-        // Preserve the original dialog panel over the PNG background.
-        if (jkGuiDialog_IsPngPanelMenu(menu))
-        {
-            int x, y, width, height;
-            jkGuiDialog_GetPngPanelRect(&x, &y, &width, &height);
-            jkGuiRend_PngMaskSetRect(x, y, width, height);
-        }
-    }
+#ifdef SDL2_RENDER
+    if (!isPngPanelMenu && jkGuiRend_HasActivePngBackground())
+    {
+        rdRect clearRect = {0, 0, 640, 480};
+        stdDisplay_VBufferFill(jkGuiRend_menuBuffer, 0, &clearRect);
+#ifdef NO_JK_MMAP
+        std3D_InvalidateVBufferComposite(jkGuiRend_menuBuffer, &clearRect);
 #endif
+    }
+    else
+#endif
+    {
+#ifdef STDBITMAP_PARTIAL_LOAD
+        if (menu->pBgBitmap) {
+            stdBitmap_EnsureData(menu->pBgBitmap);
+
+            if (menu->pBgBitmap->mipSurfaces[0]) {
+                stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pBgBitmap->mipSurfaces[0], 0, 0, 0, 0);
+            }
+        }
+        else if (menu->pTextureOverride) {
+            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->pTextureOverride, 0, 0, 0, 0);
+        }
+#else
+        if (menu->texture) {
+            stdDisplay_VBufferCopy(jkGuiRend_menuBuffer, menu->texture, 0, 0, 0, 0);
+        }
+#endif
+    }
 #endif
 
     jkGuiElement* clickable = &menu->paElements[0];
@@ -708,10 +846,9 @@ void jkGuiRend_sub_50FAD0(jkGuiMenu *menu)
         if ( g_app_suspended && !jkGuiRend_bIsSurfaceValid)
         {
             stdDisplay_ClearRect(jkGuiRend_menuBuffer, jkGuiRend_fillColor, 0);
-
-            // Added: PNG menu background support
-            jkGuiRend_PngMaskClear();
-
+#ifdef SDL2_RENDER
+            jkGuiRend_ClearPngFontGlyphs();
+#endif
             jkGuiRend_FlipAndDraw(jkGuiRend_activeMenu, 0);
         }
     }
@@ -812,11 +949,23 @@ void jkGuiRend_sub_50FDB0()
 void jkGuiRend_Startup()
 {
     jkGuiRend_bInitted = 1;
+    jkGuiRend_pngLastBackgroundPath = NULL;
+#ifdef SDL2_RENDER
+    jkGuiRend_FreePngBackground();
+    jkGuiRend_numOpaqueSubrects = 0;
+    jkGuiRend_ClearPngFontGlyphs();
+#endif
 }
 
 void jkGuiRend_Shutdown()
 {
     jkGuiRend_bInitted = 0;
+    jkGuiRend_pngLastBackgroundPath = NULL;
+#ifdef SDL2_RENDER
+    jkGuiRend_FreePngBackground();
+    jkGuiRend_numOpaqueSubrects = 0;
+    jkGuiRend_ClearPngFontGlyphs();
+#endif
 
     // Added: Clean reset
 #ifdef QOL_IMPROVEMENTS
@@ -876,6 +1025,12 @@ void jkGuiRend_Close()
     jkGuiRend_menuBuffer = 0;
     jkGuiRend_texture_dword_8561E8 = 0;
     jkGuiRend_bOpen = 0;
+    jkGuiRend_pngLastBackgroundPath = NULL;
+#ifdef SDL2_RENDER
+    jkGuiRend_FreePngBackground();
+    jkGuiRend_numOpaqueSubrects = 0;
+    jkGuiRend_ClearPngFontGlyphs();
+#endif
 
 #ifdef STDBITMAP_PARTIAL_LOAD
     for (int i = 0; i < 35; i++) {
@@ -1001,10 +1156,9 @@ void jkGuiRend_UpdateSurface()
         return;
 
     stdDisplay_ClearRect(jkGuiRend_menuBuffer, jkGuiRend_fillColor, 0);
-
-    // Added: PNG menu background support
-    jkGuiRend_PngMaskClear();
-
+#ifdef SDL2_RENDER
+    jkGuiRend_ClearPngFontGlyphs();
+#endif
     jkGuiRend_FlipAndDraw(jkGuiRend_activeMenu, 0);
 }
 

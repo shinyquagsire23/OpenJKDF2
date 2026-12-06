@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include "Platform/GL/jkgm_cache_lookup.hpp"
 #include "General/md5.h"
+#include "General/stdPng.h"
 #include "Engine/rdMaterial.h"
 #include "Platform/std3D.h"
 #include "stdPlatform.h"
@@ -33,33 +34,12 @@ extern "C" {
 
 void* jkgm_alloc_aligned(size_t amt)
 {
-    void *buffer = NULL;
-
-#ifdef PLAT_MACOS
-    int pagesize = getpagesize();
-
-    if (posix_memalign((void **)&buffer, pagesize, amt) != 0) {
-        return NULL;
-    }
-#elif defined(WIN64_MINGW)
-    buffer = _aligned_malloc(amt, 0x1000);
-#else
-    buffer = malloc(amt);
-#endif
-    return buffer;
+    return stdPng_AllocAligned(amt);
 }
 
 void jkgm_aligned_free(void* p)
 {
-    if (!p) return;
-
-#ifdef PLAT_MACOS
-    free(p);
-#elif defined(WIN64_MINGW)
-    _aligned_free(p);
-#else
-    free(p);
-#endif
+    stdPng_FreeAligned(p);
 }
 
 }
@@ -104,216 +84,7 @@ void print_hash(uint8_t *p){
 }
 
 bool loadPngImage(const char *name, int* outWidth, int* outHeight, int* outHasAlpha, GLubyte **outData, int flip_bgr) {
-    png_structp png_ptr = NULL;
-    png_infop info_ptr = NULL;
-    unsigned int sig_read = 0;
-    int color_type = 0, interlace_type = 0;
-    FILE *fp = NULL;
- 
-    if ((fp = fopen(name, "rb")) == NULL)
-        return false;
- 
-    /* Create and initialize the png_struct
-     * with the desired error handler
-     * functions.  If you want to use the
-     * default stderr and longjump method,
-     * you can supply NULL for the last
-     * three parameters.  We also supply the
-     * the compiler header file version, so
-     * that we know if the application
-     * was compiled with a compatible version
-     * of the library.  REQUIRED
-     */
-    png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING,
-                                     NULL, NULL, NULL);
- 
-    if (png_ptr == NULL) {
-        fclose(fp);
-        return false;
-    }
- 
-    /* Allocate/initialize the memory
-     * for image information.  REQUIRED. */
-    info_ptr = png_create_info_struct(png_ptr);
-    if (info_ptr == NULL) {
-        stdPlatform_Printf("Failed in png_create_info_struct\n");
-        fclose(fp);
-        png_destroy_read_struct(&png_ptr, NULL, NULL);
-        return false;
-    }
- 
-    /* Set error handling if you are
-     * using the setjmp/longjmp method
-     * (this is the normal method of
-     * doing aThings with libpng).
-     * REQUIRED unless you  set up
-     * your own error handlers in
-     * the png_create_read_struct()
-     * earlier.
-     */
-    if (setjmp(png_jmpbuf(png_ptr))) {
-        stdPlatform_Printf("Failed to read `%s`\n", name);
-        /* Free all of the memory associated
-         * with the png_ptr and info_ptr */
-        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-        fclose(fp);
-        /* If we get here, we had a
-         * problem reading the file */
-        return false;
-    }
- 
-    /* Set up the output control if
-     * you are using standard C streams */
-    png_init_io(png_ptr, fp);
-    //printf("png_init_io\n");
- 
-    /* If we have already
-     * read some of the signature */
-    png_set_sig_bytes(png_ptr, sig_read);
-    //printf("png_set_sig_bytes\n");
- 
-    /*
-     * If you have enough memory to read
-     * in the entire image at once, and
-     * you need to specify only
-     * transforms that can be controlled
-     * with one of the PNG_TRANSFORM_*
-     * bits (this presently excludes
-     * dithering, filling, setting
-     * background, and doing gamma
-     * adjustment), then you can read the
-     * entire image (including pixels)
-     * into the info structure with this
-     * call
-     *
-     * PNG_TRANSFORM_STRIP_16 |
-     * PNG_TRANSFORM_PACKING  forces 8 bit
-     * PNG_TRANSFORM_EXPAND forces to
-     *  expand a palette into RGB
-     */
-    png_read_png(png_ptr, info_ptr, PNG_TRANSFORM_STRIP_16 | PNG_TRANSFORM_PACKING | PNG_TRANSFORM_EXPAND | (flip_bgr ? PNG_TRANSFORM_BGR : 0), NULL); // 
-    //printf("png_read_png\n");
-
-    png_uint_32 width = 0, height = 0;
-    int bit_depth = 0;
-    png_get_IHDR(png_ptr, info_ptr, &width, &height, &bit_depth, &color_type,
-                 &interlace_type, NULL, NULL);
-    //printf("png_get_IHDR\n");
-    *outWidth = width;
-    *outHeight = height;
-    //printf("PNG color type %x %x\n", color_type, PNG_COLOR_MASK_ALPHA);
-    *outHasAlpha = !!(color_type & PNG_COLOR_MASK_ALPHA);
- 
-    size_t row_bytes = png_get_rowbytes(png_ptr, info_ptr);
-    *outData = (unsigned char*) jkgm_alloc_aligned(row_bytes * height);
-    // Added: PNG menu background support
-    if (!*outData) {
-        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-        fclose(fp);
-        return false;
-    }
-    //intptr_t orig_ptr = (intptr_t)*outData;
-    _memset(*outData, 0, row_bytes * height);
-    //*outData = (GLubyte*)(((intptr_t)(*outData)) & ~0x1F); // TODO ehhh
-    //intptr_t align_ptr = (intptr_t)*outData;
-    //printf("png_get_rowbytes\n");
-
-#if 0
-    std::vector<std::uint8_t*> aRowPtrs(height);
-    std::uint8_t* BuffPos = reinterpret_cast<std::uint8_t*>(*outData);
-
-    for (size_t i = 0; i < height; ++i)
-    {
-        aRowPtrs[i] = *outData+(row_bytes * (height-1-i));
-    }
-
-    png_read_image(png_ptr, aRowPtrs.data());
-    png_read_end(png_ptr, info_ptr);
-#endif
-
-#if 1
-    png_bytepp row_pointers = png_get_rows(png_ptr, info_ptr);
-    //printf("png_get_rows\n");
- 
-    for (int i = 0; i < height; i++) {
-        // note that png is ordered top to
-        // bottom, but OpenGL expect it bottom to top
-        // so the order or swapped
-        _memcpy(*outData+(row_bytes * i), row_pointers[i], row_bytes);
-    }
-#endif
-
-#if 0
-    for (int i = height/2; i < height; i++) {
-        uint32_t* rowout = (uint32_t*)(*outData+(row_bytes * i));
-        for (int j = 0; j < row_bytes/4; j++) {
-            *rowout = (i&1) ? 0x00FF0088 : 0xFF008800;
-            rowout++;
-        }
-    }
-#endif
-
-    /* Clean up after the read,
-     * and free any memory allocated */
-    png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-    //printf("png_destroy_read_struct\n");
- 
-    /* Close the file */
-    fclose(fp);
-
-#if 0
-    if (!*outHasAlpha)
-    {
-        GLubyte* outDataConv = (unsigned char*) jkgm_alloc_aligned(width * height * 4);
-        _memset(outDataConv, 0, row_bytes * height);
-        for (int i = 0; i < height; i++) {
-            for (int j = 0; j < row_bytes/3; j++) {
-                void* ptr = *outData+(row_bytes * i)+(j*3);
-                void* ptrOut = outDataConv+(row_bytes * i)+(j*4);
-                uint32_t* pDatIn = (uint32_t*)ptr;
-                uint32_t* pDatOut = (uint32_t*)ptrOut;
-                uint32_t val = *pDatIn & 0xFFFFFF;
-
-
-                if (val) {
-                    val |= 0xFF000000;
-                }
-                val &= ~0xFF000000;
-
-                *pDatOut = val;
-            }
-        }
-
-        jkgm_aligned_free(*outData);
-        *outData = outDataConv;
-        *outHasAlpha = 1;
-    }
-    else 
-    {
-        for (int i = 0; i < height; i++) {
-            for (int j = 0; j < row_bytes/4; j++) {
-                void* ptr = *outData+(row_bytes * i)+(j*4);
-                void* ptrOut = *outData+(row_bytes * i)+(j*4);
-                uint32_t* pDatIn = (uint32_t*)ptr;
-                uint32_t* pDatOut = (uint32_t*)ptrOut;
-                uint32_t val = *pDatIn;
-
-
-                if (!(val & 0xFFFFFF)) {
-                    val &= ~0xFF000000;
-                }
-                val &= ~0xFF000000;
-
-                *pDatOut = val;
-            }
-        }
-    }
-#endif
-
-    //memset(*outData, 0xFF, row_bytes * height);
- 
-    /* That's it */
-    return true;
+    return stdPng_LoadFromPath(name, outWidth, outHeight, outHasAlpha, (uint8_t**)outData, flip_bgr) != 0;
 }
 
 // Added: PNG menu background support
@@ -326,14 +97,7 @@ bool jkgm_loadPngImage(
     int flip_bgr
 )
 {
-    return loadPngImage(
-        name,
-        outWidth,
-        outHeight,
-        outHasAlpha,
-        outData,
-        flip_bgr
-    );
+    return stdPng_LoadFromPath(name, outWidth, outHeight, outHasAlpha, outData, flip_bgr) != 0;
 }
 
 } // extern "C"

@@ -8,7 +8,6 @@
 #include "Main/Main.h"
 #include "General/stdColor.h"
 #ifdef SDL2_RENDER
-#include "Gui/jkGUIRend.h"   // Added: PNG menu background support
 #include "SDL2_helper.h"
 #include <assert.h>
 #endif
@@ -396,10 +395,6 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
         srcRect.y = -jStart;
     }
 
-#ifdef SDL2_RENDER
-    int bUpdatePngMask = ((alpha_maybe & 1) && jkGuiRend_PngIsMenuBuffer(vbuf));
-#endif
-
     if (bytesPerPixel == 2)
     {
         uint16_t colorKey16 = vbuf2 ? (uint16_t)vbuf2->transparent_color : 0;
@@ -441,16 +436,6 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
                 &srcPixels[(size_t)(j + srcRect.y) * srcStride + (size_t)(iStart + srcRect.x)],
                 spanBytes);
         }
-#ifdef SDL2_RENDER
-        if (bUpdatePngMask)
-        {
-            for (int j = jStart; j < jEnd; j++)
-            {
-                for (int i = iStart; i < iEnd; i++)
-                    jkGuiRend_PngMaskSetPixel(i + dstRect.x, j + dstRect.y);
-            }
-        }
-#endif
     }
     else
     {
@@ -458,7 +443,6 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
         {
             const uint8_t* pSrcRow = &srcPixels[(size_t)(j + srcRect.y) * srcStride];
             uint8_t* pDstRow = &dstPixels[(size_t)(j + dstRect.y) * dstStride];
-            int dstY = j + dstRect.y;
             for (int i = iStart; i < iEnd; i++)
             {
                 uint8_t pixel = pSrcRow[i + srcRect.x];
@@ -467,10 +451,6 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
                 int dstX = i + dstRect.x;
                 // Word-safe store (vbuffers may be word-addressable-only on retro targets)
                 stdPlatform_WriteByte16(&pDstRow[dstX], pixel);
-#ifdef SDL2_RENDER
-                if (bUpdatePngMask)
-                    jkGuiRend_PngMaskSetPixel(dstX, dstY);
-#endif
             }
         }
     }
@@ -484,10 +464,6 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
     {
         rdRect clippedSrc = {rect->x + iStart, rect->y + jStart, iEnd - iStart, jEnd - jStart};
         std3D_RecordVBufferComposite(vbuf, vbuf2, dirty.x, dirty.y, &clippedSrc);
-#ifdef SDL2_RENDER
-        if (jkGuiRend_PngIsMenuBuffer(vbuf))
-            jkGuiRend_PngMaskClearRect(dirty.x, dirty.y, dirty.width, dirty.height);
-#endif
     }
     else if (!has_alpha)
     {

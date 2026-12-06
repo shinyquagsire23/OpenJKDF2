@@ -45,6 +45,7 @@
 #include "Engine/rdCamera.h"
 #include "Main/jkGame.h"
 #include "Main/Main.h"
+#include "Gui/jkGUIRend.h"
 #include "World/jkPlayer.h"
 #include "General/stdBitmap.h"
 #include "stdPlatform.h"
@@ -116,6 +117,11 @@ static size_t    std3D_uiVerticesAmt = 0;
 static rdUITri   std3D_aUITris[STD3D_MAX_UI_TRIS] = {0};
 static size_t    std3D_uiTrisAmt = 0;
 
+// Added: Track stdBitmaps with uploaded RGBA PNG textures so GL11 teardown resets them cleanly.
+#define STD3D_MAX_PNG_BITMAPS 128
+static stdBitmap* std3D_aPngBitmaps[STD3D_MAX_PNG_BITMAPS] = {0};
+static size_t     std3D_numPngBitmaps = 0;
+
 static void std3D_DrawUIRenderList(void);
 
 int std3D_Startup()
@@ -182,6 +188,23 @@ void std3D_Shutdown()
         glDeleteTextures(1, &std3D_uiWhiteTex);
         std3D_uiWhiteTex = 0;
     }
+
+    for (size_t i = 0; i < std3D_numPngBitmaps; i++)
+    {
+        stdBitmap* pBmp = std3D_aPngBitmaps[i];
+        if (pBmp)
+        {
+            if (pBmp->pngTexId)
+            {
+                GLuint tex = (GLuint)pBmp->pngTexId;
+                glDeleteTextures(1, &tex);
+                pBmp->pngTexId = 0;
+            }
+            pBmp->bPngUploadFailed = 0;
+        }
+        std3D_aPngBitmaps[i] = NULL;
+    }
+    std3D_numPngBitmaps = 0;
 
     std3D_bHasInitted = 0;
 }
@@ -621,8 +644,29 @@ void std3D_PurgeSurfaceRefs(rdDDrawSurface* texture)
 
 void std3D_PurgeBitmapRefs(stdBitmap* pBitmap)
 {
+    if (!pBitmap) return;
+
+    if (pBitmap->pngTexId)
+    {
+        if (std3D_bHasInitted && !Main_bHeadless)
+        {
+            GLuint tex = (GLuint)pBitmap->pngTexId;
+            glDeleteTextures(1, &tex);
+        }
+        pBitmap->pngTexId = 0;
+    }
+    for (size_t i = 0; i < std3D_numPngBitmaps; i++)
+    {
+        if (std3D_aPngBitmaps[i] == pBitmap)
+        {
+            std3D_aPngBitmaps[i] = std3D_aPngBitmaps[--std3D_numPngBitmaps];
+            std3D_aPngBitmaps[std3D_numPngBitmaps] = NULL;
+            break;
+        }
+    }
+
     // Release any GL textures this bitmap uploaded for the UI render list.
-    if (!pBitmap || !pBitmap->abLoadedToGPU || !pBitmap->aTextureIds) return;
+    if (!pBitmap->abLoadedToGPU || !pBitmap->aTextureIds) return;
     for (int i = 0; i < pBitmap->numMips; i++)
     {
         if (pBitmap->abLoadedToGPU[i])
@@ -685,6 +729,111 @@ static void std3D_DrawMenuSubrect(float x, float y, float w, float h,
     glEnd();
 }
 
+static void std3D_MenuSubrectEmitCb(
+    flex_t srcX, flex_t srcY, flex_t srcW, flex_t srcH,
+    flex_t dstX, flex_t dstY, flex_t scale,
+    uint8_t r, uint8_t g, uint8_t b, uint8_t a,
+    void* userData
+)
+{
+    (void)a;
+    (void)userData;
+    std3D_DrawMenuSubrect((float)srcX, (float)srcY, (float)srcW, (float)srcH, (float)dstX, (float)dstY, (float)scale, r, g, b);
+}
+
+uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
+{
+    if (Main_bHeadless || !pBmp)
+        return 0;
+    if (!std3D_bHasInitted)
+        std3D_Startup();
+    if (pBmp->pngTexId)
+        return pBmp->pngTexId;
+    if (pBmp->bPngUploadFailed || !pBmp->pPngRgbaData || pBmp->pngWidth <= 0 || pBmp->pngHeight <= 0)
+        return 0;
+
+    GLint maxTexSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+    if (maxTexSize > 0 && (pBmp->pngWidth > maxTexSize || pBmp->pngHeight > maxTexSize))
+    {
+        stdPlatform_Printf("std3D(GL11): PNG bitmap %dx%d exceeds GL_MAX_TEXTURE_SIZE (%d)\n", pBmp->pngWidth, pBmp->pngHeight, maxTexSize);
+        pBmp->bPngUploadFailed = 1;
+        jkGuiRend_NotifyPngUploadFailed(pBmp);
+        return 0;
+    }
+
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; i++) {}
+
+    GLuint tex = 0;
+    glGenTextures(1, &tex);
+    if (!tex)
+    {
+        pBmp->bPngUploadFailed = 1;
+        jkGuiRend_NotifyPngUploadFailed(pBmp);
+        return 0;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, tex);
+    GLint filter = pBmp->bPngLinear ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pBmp->pngWidth, pBmp->pngHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBmp->pPngRgbaData);
+
+    if (glGetError() != GL_NO_ERROR)
+    {
+        glDeleteTextures(1, &tex);
+        pBmp->bPngUploadFailed = 1;
+        jkGuiRend_NotifyPngUploadFailed(pBmp);
+        return 0;
+    }
+
+    pBmp->pngTexId = tex;
+    int alreadyTracked = 0;
+    for (size_t i = 0; i < std3D_numPngBitmaps; i++)
+    {
+        if (std3D_aPngBitmaps[i] == pBmp)
+        {
+            alreadyTracked = 1;
+            break;
+        }
+    }
+    if (!alreadyTracked && std3D_numPngBitmaps < STD3D_MAX_PNG_BITMAPS)
+        std3D_aPngBitmaps[std3D_numPngBitmaps++] = pBmp;
+
+    return tex;
+}
+
+static void std3D_EmitMenuRgbaQuadCb(
+    uint32_t texId,
+    flex_t x0, flex_t y0, flex_t x1, flex_t y1,
+    flex_t u0, flex_t v0, flex_t u1, flex_t v1,
+    uint8_t r, uint8_t g, uint8_t b, uint8_t a,
+    void* userData
+)
+{
+    GLuint* pLastTex = (GLuint*)userData;
+    GLuint resolved = texId ? (GLuint)texId : std3D_uiWhiteTex;
+    if (*pLastTex != resolved)
+    {
+        glBindTexture(GL_TEXTURE_2D, resolved);
+        *pLastTex = resolved;
+    }
+    glColor4ub(r, g, b, a);
+    glBegin(GL_TRIANGLES);
+        glTexCoord2f((float)u0, (float)v0); glVertex2f((float)x0, (float)y0);
+        glTexCoord2f((float)u0, (float)v1); glVertex2f((float)x0, (float)y1);
+        glTexCoord2f((float)u1, (float)v1); glVertex2f((float)x1, (float)y1);
+
+        glTexCoord2f((float)u0, (float)v0); glVertex2f((float)x0, (float)y0);
+        glTexCoord2f((float)u1, (float)v1); glVertex2f((float)x1, (float)y1);
+        glTexCoord2f((float)u1, (float)v0); glVertex2f((float)x1, (float)y0);
+    glEnd();
+}
+
 // Software-paletted menu presentation.
 //
 // The GUI/menu and 2D cutscene layers are software-rendered by the engine into
@@ -697,6 +846,8 @@ static void std3D_DrawMenuSubrect(float x, float y, float w, float h,
 void std3D_DrawMenu()
 {
     if (Main_bHeadless) return;
+    if (!std3D_bHasInitted)
+        std3D_Startup();
 
     const int srcW = Video_menuBuffer.format.width;
     const int srcH = Video_menuBuffer.format.height;
@@ -796,105 +947,53 @@ void std3D_DrawMenu()
     // Query the active drawable present size from stdDisplay.
     int dw = 640, dh = 480;
     stdDisplay_GetPresentSize(&dw, &dh);
-    std3D_menuWinW = dw;
-    std3D_menuWinH = dh;
-    glViewport(0, 0, dw, dh);
 
-    // Screen-space projection: (0,0) top-left -> (dw,dh) bottom-right, so the
-    // ported subrect destinations are in screen pixels just like the modern path.
+    int vpX = 0, vpY = 0, vpW = dw, vpH = dh;
+    if (jkGame_isDDraw && !jkCutscene_isRendering)
+        Video_GetGameplayViewport(dw, dh, &vpX, &vpY, &vpW, &vpH);
+
+    std3D_menuWinW = vpW;
+    std3D_menuWinH = vpH;
+    glViewport(vpX, dh - (vpY + vpH), vpW, vpH);
+
+    if (!jkGame_isDDraw)
+    {
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+
     glMatrixMode(GL_PROJECTION);
     glLoadIdentity();
-    glOrtho(0.0, (double)dw, (double)dh, 0.0, -1.0, 1.0);
+    glOrtho(0.0, (double)vpW, (double)vpH, 0.0, -1.0, 1.0);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDisable(GL_CULL_FACE);
+    glEnable(GL_TEXTURE_2D);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+
+    // 1. Optional HD PNG menu background + opaque panel backing rects
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_ALPHA_TEST);
+    GLuint lastRgbaTex = (GLuint)~0u;
+    jkGuiRend_EmitMenuBackground(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+
+    // 2. 8-bit paletted Video_menuBuffer layer (menus, cutscenes, or in-game HUD)
     glDisable(GL_BLEND);
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.5f); // discard transparent (index-0) texels
-    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
+    Video_EmitMenuOrHudSubrects(dw, dh, 0, 0, std3D_MenuSubrectEmitCb, NULL);
 
-    if (jkCutscene_isRendering)
-    {
-        // Letterboxed cutscene: video band (centered, width-fit), optional
-        // subtitles with a black drop-shadow outline, and the pause text band.
-        // Source bands live in the top-left 640-wide column of the menu buffer.
-        float fake_windowW = (float)dw;
-        float fake_windowH = (float)dh;
-
-        int video_height = Main_bMotsCompat ? 350 : 300;
-        int subs_y = Main_bMotsCompat ? 400 : 350;
-        int subs_h = Main_bMotsCompat ? 80  : 130;
-
-        // For ultrawide screens, limit the video width to 16:9.
-        if (dw > dh && ((float)dw / (float)dh) > (Main_bMotsCompat ? (16.0f / 9.0f) : (21.0f / 9.0f)))
-            fake_windowW = fake_windowH * (16.0f / 9.0f);
-
-        float upscale  = fake_windowW / 640.0f;
-        float upscale2 = (fake_windowH - (50.0f + video_height * upscale)) / (float)subs_h;
-        float upscale3 = 1.0f;
-
-        if (upscale2 < 1.0f)
-        {
-            upscale2 = 1.0f;
-            if (fake_windowH > 480.0f)
-                upscale2 = 2.0f;
-        }
-        if (upscale2 > upscale)
-            upscale2 = upscale;
-
-        float shift_y = ((float)dh - fake_windowH) / 2.0f;
-        float shift_x = ((float)dw - fake_windowW) / 2.0f;
-
-        float sub_width = 640.0f * upscale2;
-        float sub_x = (fake_windowW - sub_width) / 2.0f;
-
-        float pause_width = 640.0f * upscale3;
-        float pause_x = (fake_windowW - pause_width) / 2.0f;
-
-        // Main video view
-        std3D_DrawMenuSubrect(0, 50, 640, video_height, shift_x, shift_y + 50, upscale, 255, 255, 255);
-
-        // Subtitles (drop-shadow outline drawn black, then the text in white)
-        if (jkCutscene_dword_55B750)
-        {
-            float sub_dstX = shift_x + sub_x;
-            float sub_dstY = shift_y + fake_windowH - (subs_h * upscale2);
-            std3D_DrawMenuSubrect(0, subs_y, 640, subs_h, sub_dstX - 2, sub_dstY,     upscale2, 0, 0, 0);
-            std3D_DrawMenuSubrect(0, subs_y, 640, subs_h, sub_dstX + 2, sub_dstY,     upscale2, 0, 0, 0);
-            std3D_DrawMenuSubrect(0, subs_y, 640, subs_h, sub_dstX,     sub_dstY - 2, upscale2, 0, 0, 0);
-            std3D_DrawMenuSubrect(0, subs_y, 640, subs_h, sub_dstX,     sub_dstY + 2, upscale2, 0, 0, 0);
-            std3D_DrawMenuSubrect(0, subs_y, 640, subs_h, sub_dstX,     sub_dstY,     upscale2, 255, 255, 255);
-        }
-
-        // Pause text
-        std3D_DrawMenuSubrect(0, 10, 640, 40, shift_x + pause_x, shift_y, upscale3, 255, 255, 255);
-    }
-    else if (!jkGame_isDDraw)
-    {
-        // Full-screen GUI menus render at a fixed 640x480 in the top-left of the
-        // menu buffer; sample that sub-rect and pillarbox/letterbox to 4:3.
-        flex_t menu_x, menu_y, menu_w, menu_h;
-        Video_GetMenuViewport(dw, dh, &menu_x, &menu_y, &menu_w, &menu_h);
-        std3D_DrawMenuSubrect(0, 0, 640, 480, (float)menu_x, (float)menu_y, (float)menu_w / 640.0f, 255, 255, 255);
-    }
-    else
-    {
-        // In-game HUD overlay: composite within the gameplay aspect-ratio viewport.
-        int vpX = 0, vpY = 0, vpW = dw, vpH = dh;
-        Video_GetGameplayViewport(dw, dh, &vpX, &vpY, &vpW, &vpH);
-        std3D_menuWinW = vpW;
-        std3D_menuWinH = vpH;
-        glViewport(vpX, dh - (vpY + vpH), vpW, vpH);
-        glMatrixMode(GL_PROJECTION);
-        glLoadIdentity();
-        glOrtho(0.0, (double)vpW, (double)vpH, 0.0, -1.0, 1.0);
-        glMatrixMode(GL_MODELVIEW);
-        glLoadIdentity();
-        std3D_DrawMenuSubrect(0, 0, (float)srcW, (float)srcH, 0, 0, 0.0f, 255, 255, 255);
-    }
+    // 3. Retained HD PNG menu font glyphs
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_ALPHA_TEST);
+    lastRgbaTex = (GLuint)~0u;
+    jkGuiRend_EmitPngFontGlyphs(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
 
     // Composite the accumulated HUD/UI overlay on top of the menu/scene.
     std3D_DrawUIRenderList();

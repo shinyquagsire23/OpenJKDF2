@@ -679,20 +679,7 @@ void jkGuiBuildMulti_ModelDrawer(jkGuiElement *pElement, jkGuiMenu *pMenu, tVBuf
     if ( jkGuiBuildMulti_lastModelDrawMs )
     {
         if ( stdPlatform_GetTimeMsec() - (uint32_t)jkGuiBuildMulti_lastModelDrawMs <= BUILDMULTI_SWITCH_DELAY_MS ) {
-#ifdef STDBITMAP_PARTIAL_LOAD
-            if (pMenu->pBgBitmap) {
-                stdBitmap_EnsureData(pMenu->pBgBitmap);
-            }
-
-            if (pMenu->pBgBitmap && pMenu->pBgBitmap->mipSurfaces[0]) {
-                stdDisplay_VBufferCopy(pVbuf, pMenu->pBgBitmap->mipSurfaces[0], 315u, 115, &jkGuiBuildMulti_rect_5353C8, 0);
-            }
-            else if (pMenu->pTextureOverride) {
-                stdDisplay_VBufferCopy(pVbuf, pMenu->pTextureOverride, 315u, 115, &jkGuiBuildMulti_rect_5353C8, 0);
-            }
-#else
-            stdDisplay_VBufferCopy(pVbuf, pMenu->texture, 315u, 115, &jkGuiBuildMulti_rect_5353C8, 0);
-#endif
+            jkGuiRend_CopyVBuffer(pMenu, &jkGuiBuildMulti_rect_5353C8);
             return;
         }
         jkGuiBuildMulti_ThingCleanup(); // inlined
@@ -757,14 +744,11 @@ void jkGuiBuildMulti_SaberDrawer(jkGuiElement *pElement, jkGuiMenu *pMenu, tVBuf
     if ( rect.height >= bmHeight )
         rect.height = bmHeight;
     stdDisplay_VBufferCopy(pVbuf, *pSabBm->mipSurfaces, pElement->rect.x, pElement->rect.y, &rect, 0);
-    // Added: PNG menu background support
-    // Preserve the lightsaber selector over the PNG background.
-    jkGuiRend_PngMaskSetRect(
-        pElement->rect.x,
-        pElement->rect.y,
-        rect.width,
-        rect.height
-    );
+    // Added: Preserve opaque black backing behind the lightsaber selector over HD PNG backgrounds.
+    {
+        rdRect saberDstRect = { pElement->rect.x, pElement->rect.y, rect.width, rect.height };
+        jkGuiRend_AddOpaqueSubrect(&saberDstRect);
+    }
 }
 
 // MOTS altered

@@ -73,6 +73,7 @@ macro(plat_link_and_package)
         target_link_libraries(sith_engine PRIVATE SDL::Mixer ${SDL_MIXER_DEPS})
         target_link_libraries(sith_engine PRIVATE OpenAL::OpenAL)
     endif()
+    target_link_libraries(sith_engine PRIVATE PNG::PNG ZLIB::ZLIB)
     target_link_libraries(sith_engine PRIVATE nlohmann_json::nlohmann_json)
     if(TARGET_USE_GAMENETWORKINGSOCKETS)
         # Loaded at runtime via LoadLibrary("libGameNetworkingSockets.dll") in

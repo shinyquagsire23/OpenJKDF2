@@ -26,6 +26,22 @@ void Video_GetActiveCanvasSurfaceSize(int* outW, int* outH);
 extern rdCanvas* Video_pCanvasOverlayMap;
 extern tVBuffer* Video_pOverlayMapBuffer;
 extern tVBuffer Video_overlayMapBuffer;
+
+// Added: shared 2D menu / cutscene / HUD subrect & PNG background layout helpers
+typedef void (*Video_MenuSubrectEmitFn)(
+    flex_t srcX, flex_t srcY, flex_t srcW, flex_t srcH,
+    flex_t dstX, flex_t dstY, flex_t scale,
+    uint8_t r, uint8_t g, uint8_t b, uint8_t a,
+    void* userData
+);
+
+void Video_CalcPngMenuBackgroundQuad(
+    int presentW, int presentH, int pngW, int pngH,
+    flex_t* outX0, flex_t* outY0, flex_t* outX1, flex_t* outY1,
+    flex_t* outU0, flex_t* outV0, flex_t* outU1, flex_t* outV1
+);
+void Video_EmitCutsceneSubrects(int presentW, int presentH, Video_MenuSubrectEmitFn emitFn, void* userData);
+void Video_EmitMenuOrHudSubrects(int presentW, int presentH, int bFixHudScale, int bSkipFullHudQuad, Video_MenuSubrectEmitFn emitFn, void* userData);
 #endif
 
 #ifdef RDRASTER_SOFTWARE_RENDERER

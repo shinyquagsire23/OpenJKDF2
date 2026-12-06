@@ -2,6 +2,7 @@
 
 #include "stdPlatform.h"
 #include "General/stdColor.h"
+#include "General/stdPng.h"
 #include "General/stdString.h"
 #include "Win95/stdDisplay.h"
 #include "Win95/std.h"
@@ -67,6 +68,9 @@ int stdBitmap_EnsureData(stdBitmap *pBitmap) {
     stdBitmap_FreeEntry(pBitmap);
     stdPlatform_Printf("stdBitmap: Ensuring data for: `%s`\n", tmp);
     return stdBitmap_LoadEntry(tmp, pBitmap, 1, 0, 0); // TODO
+#else
+    (void)pBitmap;
+    return 1;
 #endif
 }
 
@@ -355,6 +359,17 @@ void stdBitmap_FreeEntry(stdBitmap *pBitmap)
     pBitmap->abLoadedToGPU = NULL;
     STD_FREE(pBitmap->paDataDepthConverted);
     pBitmap->paDataDepthConverted = NULL;
+    if (pBitmap->pPngRgbaData)
+    {
+        STD_FREE(pBitmap->pPngRgbaData);
+        pBitmap->pPngRgbaData = NULL;
+    }
+    pBitmap->pngWidth = 0;
+    pBitmap->pngHeight = 0;
+    pBitmap->pngScale = 0;
+    pBitmap->bPngLinear = 0;
+    pBitmap->bPngUploadFailed = 0;
+    pBitmap->pngTexId = 0;
 #endif
 
     if ( pBitmap->mipSurfaces )
@@ -542,4 +557,103 @@ int stdBitmap_NewEntry(stdBitmap *bitmap, uint32_t numMips, int palFmt, int fiel
     bitmap->field_20 = field_20;
     bitmap->palFmt = palFmt;
     return 1;
+}
+
+// Added: Create a standalone RGBA8 stdBitmap backed by a PNG file (e.g. HD menu backgrounds).
+stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear)
+{
+#ifdef SDL2_RENDER
+    if (!pngPath || !pngPath[0])
+        return NULL;
+
+    int w = 0, h = 0, hasAlpha = 0;
+    uint8_t* rgba = NULL;
+    if (!stdPng_LoadAsRgba(pngPath, &w, &h, &hasAlpha, &rgba))
+        return NULL;
+
+    stdBitmap* bmp = (stdBitmap*)STD_ALLOC(sizeof(stdBitmap));
+    if (!bmp)
+    {
+        STD_FREE(rgba);
+        return NULL;
+    }
+    _memset(bmp, 0, sizeof(stdBitmap));
+#ifndef OPTIMIZE_AWAY_UNUSED_FIELDS
+    stdString_SafeStrCopy(bmp->fpath, stdFileFromPath((char*)pngPath), sizeof(bmp->fpath));
+#endif
+#ifdef STDBITMAP_PARTIAL_LOAD
+    stdString_SafeStrCopy(bmp->fpath_full, pngPath, sizeof(bmp->fpath_full));
+    bmp->bLoaded = 1;
+#endif
+    bmp->pPngRgbaData = rgba;
+    bmp->pngWidth = w;
+    bmp->pngHeight = h;
+    bmp->pngScale = 1;
+    bmp->bPngLinear = bLinear ? 1 : 0;
+    return bmp;
+#else
+    (void)pngPath;
+    (void)bLinear;
+    return NULL;
+#endif
+}
+
+// Added: Validate and attach a 2x..4x RGBA8 PNG atlas onto an existing SFT stdBitmap.
+int stdBitmap_AttachPngFontAtlas(stdBitmap* pBitmap, const char* pngPath)
+{
+#ifdef SDL2_RENDER
+    if (!pBitmap || !pngPath || !pngPath[0] || !pBitmap->mipSurfaces || !pBitmap->mipSurfaces[0])
+        return 0;
+
+    int origW = (int)pBitmap->mipSurfaces[0]->format.width;
+    int origH = (int)pBitmap->mipSurfaces[0]->format.height;
+    if (origW <= 0 || origH <= 0)
+        return 0;
+
+    int w = 0, h = 0, hasAlpha = 0;
+    uint8_t* rgba = NULL;
+    if (!stdPng_LoadAsRgba(pngPath, &w, &h, &hasAlpha, &rgba))
+        return 0;
+
+    int matchedScale = 0;
+    if (rgba && hasAlpha)
+    {
+        for (int scale = 2; scale <= 4; scale++)
+        {
+            if ((long long)w == (long long)origW * scale &&
+                (long long)h == (long long)origH * scale)
+            {
+                matchedScale = scale;
+                break;
+            }
+        }
+    }
+
+    if (matchedScale <= 0)
+    {
+        STD_FREE(rgba);
+        return 0;
+    }
+
+    if (pBitmap->pPngRgbaData)
+    {
+        std3D_PurgeBitmapRefs(pBitmap);
+        STD_FREE(pBitmap->pPngRgbaData);
+    }
+
+    pBitmap->pPngRgbaData = rgba;
+    pBitmap->pngWidth = w;
+    pBitmap->pngHeight = h;
+    pBitmap->pngScale = matchedScale;
+    pBitmap->bPngLinear = 1;
+    pBitmap->bPngUploadFailed = 0;
+    pBitmap->pngTexId = 0;
+
+    stdPlatform_Printf("PNG font replacement registered: %s (%dx)\n", pngPath, matchedScale);
+    return matchedScale;
+#else
+    (void)pBitmap;
+    (void)pngPath;
+    return 0;
+#endif
 }

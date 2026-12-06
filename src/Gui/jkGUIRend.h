@@ -155,13 +155,27 @@ void jkGuiRend_PicButtonDraw(jkGuiElement *element, jkGuiMenu *menu, tVBuffer *v
 int jkGuiRend_TextButtonEventHandler(jkGuiElement *element, jkGuiMenu *menu, int32_t a3, int32_t b);
 void jkGuiRend_TextButtonDraw(jkGuiElement *element, jkGuiMenu *menu, tVBuffer *vbuf, BOOL redraw);
 
-// Added: PNG menu background support
+// Added: Layered PNG menu background & retained HD font glyph helpers
 int jkGuiRend_PngIsMenuBuffer(tVBuffer* vbuf);
-void jkGuiRend_PngMaskSetPixel(int x, int y);
-void jkGuiRend_PngMaskSetRect(int x, int y, int width, int height);
-void jkGuiRend_PngMaskClearRect(int x, int y, int width, int height);
-const uint8_t* jkGuiRend_PngMaskGetData(void);
-const char* jkGuiRend_PngGetBackgroundPath(void);
+void jkGuiRend_AddOpaqueSubrect(const rdRect* rect);
+
+#ifdef SDL2_RENDER
+typedef void (*jkGuiRend_QuadEmitFn)(
+    uint32_t texId,
+    flex_t x0, flex_t y0, flex_t x1, flex_t y1,
+    flex_t u0, flex_t v0, flex_t u1, flex_t v1,
+    uint8_t r, uint8_t g, uint8_t b, uint8_t a,
+    void* userData
+);
+
+int jkGuiRend_RecordMenuFontGlyph(tVBuffer* dest, stdBitmap* fontBitmap, int destX, int destY, const rdRect* srcRect);
+void jkGuiRend_InvalidatePngFontGlyphs(const rdRect* rect);
+void jkGuiRend_ClearPngFontGlyphs(void);
+void jkGuiRend_InvalidateFontAtlas(const stdBitmap* fontBitmap);
+void jkGuiRend_NotifyPngUploadFailed(stdBitmap* pBmp);
+int jkGuiRend_EmitMenuBackground(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData);
+void jkGuiRend_EmitPngFontGlyphs(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData);
+#endif
 
 void jkGuiRend_FocusElementDir(jkGuiMenu *pMenu, int32_t dir);
 void jkGuiRend_UpdateController();
