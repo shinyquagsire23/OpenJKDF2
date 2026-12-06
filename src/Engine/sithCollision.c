@@ -3,6 +3,8 @@
 #include "World/sithThing.h"
 #include "World/sithWeapon.h"
 #include "World/sithItem.h"
+#include "Dss/sithMulti.h"
+#include "Dss/sithDSSThing.h"
 #include "World/sithActor.h"
 #include "World/sithSector.h"
 #include "Engine/sithIntersect.h"
@@ -864,7 +866,23 @@ LABEL_81:
             rdVector_Copy3(&direction, &out);
             sithThing_SetSector(v5, sectTmp, 0);
             if ( v5->msecLifeLeft )
+            {
                 sithThing_DestroyThing(v5);
+                // Added: dynamic non-respawning pickups (pulled guns, backpacks)
+                // destroyed locally by their creator or the host for moving
+                // outside their sector would otherwise stay stranded on peers
+                // (and for pulled guns, stuck unpickupable at collide==0 if
+                // freed in a multi-step frame before sithThing_SyncThings runs).
+                if ( sithNet_isMulti
+                     && sithMessage_g_outputstream
+                     && v5->type == SITH_THING_ITEM
+                     && !(v5->itemParams.flags & SITH_ITEM_RESPAWN_MP)
+                     && (((uint32_t)v5->guid >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS
+                     && (sithNet_isServer || (playerThingIdx >= 0 && (((uint32_t)v5->guid >> 16) == (uint32_t)(playerThingIdx + 1)))) )
+                {
+                    sithDSSThing_DestroyThing(v5->guid, -1);
+                }
+            }
         }
         else {
             for (int i = 0; i < sithWorld_g_pCurrentWorld->numSectors; i++)

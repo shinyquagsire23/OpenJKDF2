@@ -97,6 +97,9 @@ int sithDSSThing_ProcessCreateThing(SithMessage *pMsg);
 void sithDSSThing_DestroyThing(int guid, int idTo);
 int sithDSSThing_ProcessDestroyThing(SithMessage *pMsg);
 
+void sithDSSThing_ResetRemovedGuids(void);
+void sithDSSThing_ForgetRemovedGuidsForSlot(int playerNum);
+
 void sithDSSThing_MoveToPos(SithThing *pThing, rdVector3 *pPos, SithSector *pSector);
 
 int sithDSSThing_ProcessMOTSNew1(SithMessage *msg);
