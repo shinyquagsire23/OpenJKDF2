@@ -359,6 +359,8 @@ void stdBitmap_FreeEntry(stdBitmap *pBitmap)
     pBitmap->abLoadedToGPU = NULL;
     STD_FREE(pBitmap->paDataDepthConverted);
     pBitmap->paDataDepthConverted = NULL;
+#endif
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     if (pBitmap->pPngRgbaData)
     {
         STD_FREE(pBitmap->pPngRgbaData);
@@ -562,8 +564,8 @@ int stdBitmap_NewEntry(stdBitmap *bitmap, uint32_t numMips, int palFmt, int fiel
 // Added: Create a standalone RGBA8 stdBitmap backed by a PNG file (e.g. HD menu backgrounds).
 stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear)
 {
-#ifdef SDL2_RENDER
-    if (!pngPath || !pngPath[0])
+#ifdef STD3D_SUPPORTS_HD_ASSETS
+    if (!pngPath || !pngPath[0] || !std3D_GetCaps()->bHasRgbaTextures)
         return NULL;
 
     int w = 0, h = 0, hasAlpha = 0;
@@ -601,8 +603,8 @@ stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear)
 // Added: Validate and attach a 2x..4x RGBA8 PNG atlas onto an existing SFT stdBitmap.
 int stdBitmap_AttachPngFontAtlas(stdBitmap* pBitmap, const char* pngPath)
 {
-#ifdef SDL2_RENDER
-    if (!pBitmap || !pngPath || !pngPath[0] || !pBitmap->mipSurfaces || !pBitmap->mipSurfaces[0])
+#ifdef STD3D_SUPPORTS_HD_ASSETS
+    if (!pBitmap || !pngPath || !pngPath[0] || !std3D_GetCaps()->bHasRgbaTextures || !pBitmap->mipSurfaces || !pBitmap->mipSurfaces[0])
         return 0;
 
     int origW = (int)pBitmap->mipSurfaces[0]->format.width;

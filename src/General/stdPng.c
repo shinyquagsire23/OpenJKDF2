@@ -10,7 +10,7 @@
 #include <unistd.h>
 #endif
 
-#if defined(SDL2_RENDER) && !defined(ARCH_WASM)
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 #include <stdio.h>
 #include <png.h>
 #include "external/fcaseopen/fcaseopen.h"
@@ -46,7 +46,7 @@ void stdPng_FreeAligned(void* p)
 #endif
 }
 
-#if defined(SDL2_RENDER) && !defined(ARCH_WASM)
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 typedef struct stdPngReadStream
 {
     FILE* fp;
@@ -103,7 +103,7 @@ int stdPng_LoadFromPath(
     if (outHasAlpha) *outHasAlpha = 0;
     if (outData) *outData = NULL;
 
-#if defined(SDL2_RENDER) && !defined(ARCH_WASM)
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     if (!name || !name[0] || !outWidth || !outHeight || !outHasAlpha || !outData)
         return 0;
 

@@ -2743,7 +2743,7 @@ void sithRender_RenderThings()
 #ifdef QOL_IMPROVEMENTS
                     // Added: sample baked 3DO floor lighting for non-architecture things when brighter than sector ambient
                     flex_t thingAmbient = a2;
-#if defined(JKM_LIGHTING) && !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
                     if (!sithRender_lightingIRMode)
                         thingAmbient = sithArchLighting_ThingAmbient(thingIter, a2);
 #endif

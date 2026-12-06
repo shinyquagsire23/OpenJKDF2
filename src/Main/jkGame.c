@@ -443,10 +443,8 @@ int jkGame_Update()
 #endif
 #if defined(SDL2_RENDER) || defined(TARGET_RETRO_HOMEBREW)
     std3D_DrawMenu();
-#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) && !defined(RENDER_GL11)
-#ifdef OPENJKDF2_ENABLE_CAPTURE
+#ifdef STD3D_SUPPORTS_CAPTURE
     Window_RenderProbeGameplayFrame(); // Added: capture render probe frame
-#endif
 #endif
     rdFinishFrame();
 #endif

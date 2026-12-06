@@ -7,7 +7,7 @@
 
 void sithArchLighting_Free(SithWorld* pWorld);
 int sithArchLighting_ParseSection(SithWorld *pWorld, int unk);
-#if !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
 flex_t sithArchLighting_ThingAmbient(SithThing* pThing, flex_t ambient); // Added
 #endif
 

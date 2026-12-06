@@ -64,7 +64,7 @@ void rdCache_AdvanceFrame()
              && !rdroid_bSoftwareRenderer
 #endif
              && !Main_bDroidWorks
-             && std3D_HasOffscreenCanvas()
+             && std3D_GetCaps()->bHasOffscreenFbo
              && pCanvas
              && pCanvas->pVBuffer
              && pCanvas->pVBuffer != &Video_menuBuffer

@@ -184,7 +184,7 @@ static jkGuiMenu jkGuiDisplay_menuVisuals = { jkGuiDisplay_aElementsVisuals, 0, 
 enum {
     ADV_ELEM_JKGM = 12,
     ADV_ELEM_PRECACHE = 13,
-#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
     ADV_ELEM_ARCH_LIGHT = 14,
     ADV_ELEM_NEAREST_MENU = 15,
     ADV_ELEM_NEAREST_CUTSCENE = 16,
@@ -214,7 +214,7 @@ static jkGuiElement jkGuiDisplay_aElementsAdvanced[20] = {
 
     { ELEMENT_CHECKBOX,    0,                0, "GUIEXT_EN_JKGFXMOD",         0, {20, 165, 560, 32},  1, 0, "GUIEXT_EN_JKGFXMOD_HINT",         0, 0, 0, {0}, 0},
     { ELEMENT_CHECKBOX,    0,                0, "GUIEXT_EN_TEXTURE_PRECACHE", 0, {20, 201, 560, 32},  1, 0, "GUIEXT_EN_TEXTURE_PRECACHE_HINT", 0, 0, 0, {0}, 0},
-#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
     { ELEMENT_CHECKBOX,    0,                0, "GUIEXT_EN_ARCH_LIGHTING",    0, {20, 237, 560, 32},  1, 0, "GUIEXT_EN_ARCH_LIGHTING_HINT",    0, 0, 0, {0}, 0},
     { ELEMENT_CHECKBOX,    0,                0, "GUIEXT_NEAREST_MENU_HUD",    0, {20, 273, 560, 32},  1, 0, "GUIEXT_NEAREST_MENU_HUD_HINT",    0, 0, 0, {0}, 0},
     { ELEMENT_CHECKBOX,    0,                0, "GUIEXT_NEAREST_CUTSCENES",   0, {20, 309, 560, 32},  1, 0, "GUIEXT_NEAREST_CUTSCENES_HINT",   0, 0, 0, {0}, 0},
@@ -520,7 +520,7 @@ int jkGuiDisplay_ShowAdvanced()
 
     jkGuiDisplay_aElementsAdvanced[ADV_ELEM_JKGM].selectedTextEntry = jkPlayer_bEnableJkgm;
     jkGuiDisplay_aElementsAdvanced[ADV_ELEM_PRECACHE].selectedTextEntry = jkPlayer_bEnableTexturePrecache;
-#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
     jkGuiDisplay_aElementsAdvanced[ADV_ELEM_ARCH_LIGHT].selectedTextEntry = jkPlayer_bEnableArchLighting;
 #endif
     jkGuiDisplay_aElementsAdvanced[ADV_ELEM_NEAREST_MENU].selectedTextEntry = jkPlayer_bNearestMenuHud;
@@ -532,7 +532,7 @@ int jkGuiDisplay_ShowAdvanced()
     {
         jkPlayer_bEnableJkgm = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_JKGM].selectedTextEntry;
         jkPlayer_bEnableTexturePrecache = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_PRECACHE].selectedTextEntry;
-#if defined(JKM_LIGHTING) && !defined(RENDER_GL11)
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
         jkPlayer_bEnableArchLighting = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_ARCH_LIGHT].selectedTextEntry;
 #endif
         jkPlayer_bNearestMenuHud = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_NEAREST_MENU].selectedTextEntry;

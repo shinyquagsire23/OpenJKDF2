@@ -151,10 +151,12 @@ std3DSimpleTexStage std3D_ssaoMixStage;
 
 GLuint blank_tex, blank_tex_white;
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 // Added: Track stdBitmaps with uploaded RGBA PNG textures so GL teardown resets them cleanly.
 #define STD3D_MAX_PNG_BITMAPS 128
 static stdBitmap* std3D_aPngBitmaps[STD3D_MAX_PNG_BITMAPS] = {0};
 static size_t std3D_numPngBitmaps = 0;
+#endif
 
 void* blank_data = NULL, *blank_data_white = NULL;
 GLuint worldpal_texture;
@@ -861,9 +863,39 @@ void std3D_ReleaseVBuffer(tVBuffer* pVBuf)
     pVBuf->gpuSyncedGen = 0;
 }
 
+const std3DCaps* std3D_GetCaps(void)
+{
+    static std3DCaps caps;
+    if (Main_bHeadless)
+    {
+        caps.bHasOffscreenFbo = 0;
+        caps.bHasShaderPalette = 0;
+        caps.bHasRgbaTextures = 0;
+        caps.bHasReadback = 0;
+        caps.maxTexSize = 0;
+        return &caps;
+    }
+
+    caps.bHasOffscreenFbo = 1;
+    caps.bHasShaderPalette = 1;
+    caps.bHasRgbaTextures = 1;
+    caps.bHasReadback = 1;
+    if (has_initted)
+    {
+        GLint maxTexSize = 4096;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+        caps.maxTexSize = (maxTexSize > 0) ? (int)maxTexSize : 4096;
+    }
+    else if (caps.maxTexSize <= 0)
+    {
+        caps.maxTexSize = 4096;
+    }
+    return &caps;
+}
+
 int std3D_HasOffscreenCanvas(void)
 {
-    return 1;
+    return std3D_GetCaps()->bHasOffscreenFbo;
 }
 
 void std3D_SetOffscreenCanvas(rdCanvas* pCanvas)
@@ -947,6 +979,7 @@ void std3D_FreeResources()
         std3D_ReleaseVBuffer(Video_pSwWorldBuffer);
 #endif
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     for (size_t i = 0; i < std3D_numPngBitmaps; i++)
     {
         stdBitmap* pBmp = std3D_aPngBitmaps[i];
@@ -963,6 +996,7 @@ void std3D_FreeResources()
         std3D_aPngBitmaps[i] = NULL;
     }
     std3D_numPngBitmaps = 0;
+#endif
 
     glDeleteProgram(programDefault);
     glDeleteProgram(programMenu);
@@ -1511,6 +1545,7 @@ static void std3D_PresentSWWorld(void)
 }
 #endif
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
 {
     if (Main_bHeadless || !has_initted || !pBmp)
@@ -1520,8 +1555,7 @@ uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
     if (pBmp->bPngUploadFailed || !pBmp->pPngRgbaData || pBmp->pngWidth <= 0 || pBmp->pngHeight <= 0)
         return 0;
 
-    GLint maxTexSize = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+    int maxTexSize = std3D_GetCaps()->maxTexSize;
     if (maxTexSize > 0 && (pBmp->pngWidth > maxTexSize || pBmp->pngHeight > maxTexSize))
     {
         stdPlatform_Printf("std3D: PNG bitmap %dx%d exceeds GL_MAX_TEXTURE_SIZE (%d)\n", pBmp->pngWidth, pBmp->pngHeight, maxTexSize);
@@ -1579,6 +1613,7 @@ uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
 
     return tex;
 }
+#endif
 
 #define STD3D_MENU_RGBA_BATCH_QUADS 256
 typedef struct std3DMenuRgbaBatch
@@ -1726,8 +1761,10 @@ void std3D_DrawMenu()
     rgbaBatch.quadCount = 0;
     if (programMenu_uniform_rgbaMode >= 0)
         glUniform1i(programMenu_uniform_rgbaMode, 1);
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     jkGuiRend_EmitMenuBackground(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
     std3D_FlushMenuRgbaBatch(&rgbaBatch);
+#endif
 
     // 2. Offscreen 3D sub-canvas composite (e.g. multiplayer character preview)
     if (!jkGame_isDDraw &&
@@ -1803,12 +1840,14 @@ void std3D_DrawMenu()
     }
 
     // 4. Retained HD PNG menu font glyphs
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     if (programMenu_uniform_rgbaMode >= 0)
         glUniform1i(programMenu_uniform_rgbaMode, 1);
     rgbaBatch.curTex = 0;
     rgbaBatch.quadCount = 0;
     jkGuiRend_EmitPngFontGlyphs(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
     std3D_FlushMenuRgbaBatch(&rgbaBatch);
+#endif
     if (programMenu_uniform_rgbaMode >= 0)
         glUniform1i(programMenu_uniform_rgbaMode, 0);
 
@@ -4152,6 +4191,7 @@ void std3D_PurgeBitmapRefs(stdBitmap *pBitmap)
     if (!pBitmap)
         return;
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     if (pBitmap->pngTexId)
     {
         if (has_initted && !Main_bHeadless)
@@ -4170,6 +4210,7 @@ void std3D_PurgeBitmapRefs(stdBitmap *pBitmap)
             break;
         }
     }
+#endif
 
     for (int i = 0; i < STD3D_MAX_TEXTURES; i++)
     {

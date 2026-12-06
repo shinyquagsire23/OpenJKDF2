@@ -26,7 +26,7 @@
 #include "Engine/rdColormap.h"
 #include "Primitives/rdPrimit3.h"
 #include "Primitives/rdDebug.h"
-#if defined(SDL2_RENDER) && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+#ifdef RDMODEL3_PRELOAD_MATERIALS
 #include "Engine/rdMaterial.h"
 #include "Platform/std3D.h"
 extern int jkPlayer_bEnableTexturePrecache;
@@ -1886,7 +1886,7 @@ int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
 // high-detail 3DOs (such as multiplayer player skins) don't hitch on the
 // first frame they enter view.
 void rdModel3_PreloadMaterials(rdModel3 *pModel3) {
-#if defined(SDL2_RENDER) && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+#ifdef RDMODEL3_PRELOAD_MATERIALS
     if (!pModel3 || !pModel3->aMaterials) {
         return;
     }

@@ -159,7 +159,7 @@ void jkGuiRend_TextButtonDraw(jkGuiElement *element, jkGuiMenu *menu, tVBuffer *
 int jkGuiRend_PngIsMenuBuffer(tVBuffer* vbuf);
 void jkGuiRend_AddOpaqueSubrect(const rdRect* rect);
 
-#ifdef SDL2_RENDER
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 typedef void (*jkGuiRend_QuadEmitFn)(
     uint32_t texId,
     flex_t x0, flex_t y0, flex_t x1, flex_t y1,

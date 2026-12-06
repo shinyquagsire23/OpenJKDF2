@@ -431,6 +431,34 @@
 #define RDRASTER_SW_ZBUFFER
 #endif
 
+//
+// Graphics & asset pipeline feature switches
+//
+
+// Sample baked 3DO architecture floor lighting onto a 2D height/light grid for
+// dynamic things and POV weapons in single-sector ARCHLIGHTING maps (#536).
+// Disabled by default on retro homebrew (tight RAM/CPU) and Win32/XP GL 1.1.
+#if defined(JKM_LIGHTING) && !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
+#define SITHRENDER_ARCH_LIGHT_SAMPLING
+#endif
+
+// Preload 3DO model materials into the std3D GPU texture cache at load time (#539)
+// when full material residency is enabled (i.e. not using retro LRU streaming).
+#if defined(SDL2_RENDER) && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+#define RDMODEL3_PRELOAD_MATERIALS
+#endif
+
+// Support optional PNG decoding (libpng) for HD menu backgrounds (#531), HD .SFT
+// font atlases (#538), and RGBA8 stdBitmap attachments.
+#if defined(SDL2_RENDER) && !defined(ARCH_WASM)
+#define STD3D_SUPPORTS_HD_ASSETS
+#endif
+
+// Support developer-only render probes and post-composite window readback captures.
+#if defined(OPENJKDF2_ENABLE_CAPTURE) && defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) && !defined(RENDER_GL11)
+#define STD3D_SUPPORTS_CAPTURE
+#endif
+
 //#define RDMATERIAL_LRU_LOAD_UNLOAD
 //#define JKGUI_SMOL_SCREEN
 //#define STDHASHTABLE_CRC32_KEYS

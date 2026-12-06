@@ -23,7 +23,7 @@ static int stdFont_CopyGlyph(
 
 #define INT_FLOAT_SCALED(x, s) ((int)((flex_t)(x) * (flex_t)(s))) // FLEXTODO
 
-#ifdef SDL2_RENDER
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 
 // Added: PNG font replacement - construct optional PNG atlas filename and attach to font->pBitmap.
 static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
@@ -64,7 +64,7 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
     stdBitmap_AttachPngFontAtlas(font->pBitmap, pngPath);
 }
 
-#endif // SDL2_RENDER
+#endif // STD3D_SUPPORTS_HD_ASSETS
 
 // Un-inlined: Find the charset containing a character, falling back to the font's default character.
 // Returns the charset, or NULL if not found. *pChar may be changed to the default character on fallback.
@@ -232,7 +232,7 @@ LABEL_21:
     }
     fontAlloc_->monospaceW = 0; // Added
 
-#ifdef SDL2_RENDER
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     // Added: PNG font replacement - attach optional HD PNG atlas after SFT loading.
     if (result)
         stdFont_RegisterPngReplacement(result, fpath);
@@ -1126,7 +1126,7 @@ void stdFont_Free(stdFont *font)
 
     if (font->pBitmap)
     {
-#ifdef SDL2_RENDER
+#ifdef STD3D_SUPPORTS_HD_ASSETS
         jkGuiRend_InvalidateFontAtlas(font->pBitmap);
 #endif
         stdBitmap_Free(font->pBitmap);
@@ -1402,7 +1402,7 @@ static int stdFont_CopyGlyph(
     int alpha
 )
 {
-#ifdef SDL2_RENDER
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     if (fontBitmap &&
         fontBitmap->pPngRgbaData &&
         !fontBitmap->bPngUploadFailed &&

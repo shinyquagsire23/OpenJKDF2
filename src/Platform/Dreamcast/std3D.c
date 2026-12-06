@@ -1078,6 +1078,11 @@ void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dst
 void std3D_DrawUIBitmap(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dstY, rdRect* srcRect, flex_t scale, int bAlphaOverwrite) {}
 void std3D_DrawUIClearedRect(uint8_t palIdx, rdRect* dstRect) {}
 void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t color_a, rdRect* dstRect) {}
+const std3DCaps* std3D_GetCaps(void)
+{
+    static const std3DCaps std3D_caps = { 0, 0, 0, 0, 1024 };
+    return &std3D_caps;
+}
 uint32_t std3D_SyncVBuffer(tVBuffer* pVBuf) { (void)pVBuf; return 0; }
 void std3D_ReleaseVBuffer(tVBuffer* pVBuf) { (void)pVBuf; }
 int std3D_HasOffscreenCanvas(void) { return 0; }

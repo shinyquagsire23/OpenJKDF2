@@ -28,6 +28,8 @@ typedef struct stdBitmap
     int* abLoadedToGPU;
     uint32_t* aTextureIds;
     void** paDataDepthConverted;
+#endif
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     // Added: optional RGBA8 PNG replacement / standalone RGBA bitmap (menus, HD fonts)
     uint8_t* pPngRgbaData;
     int pngWidth;

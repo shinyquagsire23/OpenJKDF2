@@ -117,10 +117,12 @@ static size_t    std3D_uiVerticesAmt = 0;
 static rdUITri   std3D_aUITris[STD3D_MAX_UI_TRIS] = {0};
 static size_t    std3D_uiTrisAmt = 0;
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 // Added: Track stdBitmaps with uploaded RGBA PNG textures so GL11 teardown resets them cleanly.
 #define STD3D_MAX_PNG_BITMAPS 128
 static stdBitmap* std3D_aPngBitmaps[STD3D_MAX_PNG_BITMAPS] = {0};
 static size_t     std3D_numPngBitmaps = 0;
+#endif
 
 static void std3D_DrawUIRenderList(void);
 
@@ -189,6 +191,7 @@ void std3D_Shutdown()
         std3D_uiWhiteTex = 0;
     }
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     for (size_t i = 0; i < std3D_numPngBitmaps; i++)
     {
         stdBitmap* pBmp = std3D_aPngBitmaps[i];
@@ -205,6 +208,7 @@ void std3D_Shutdown()
         std3D_aPngBitmaps[i] = NULL;
     }
     std3D_numPngBitmaps = 0;
+#endif
 
     std3D_bHasInitted = 0;
 }
@@ -646,6 +650,7 @@ void std3D_PurgeBitmapRefs(stdBitmap* pBitmap)
 {
     if (!pBitmap) return;
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     if (pBitmap->pngTexId)
     {
         if (std3D_bHasInitted && !Main_bHeadless)
@@ -664,6 +669,7 @@ void std3D_PurgeBitmapRefs(stdBitmap* pBitmap)
             break;
         }
     }
+#endif
 
     // Release any GL textures this bitmap uploaded for the UI render list.
     if (!pBitmap->abLoadedToGPU || !pBitmap->aTextureIds) return;
@@ -741,6 +747,7 @@ static void std3D_MenuSubrectEmitCb(
     std3D_DrawMenuSubrect((float)srcX, (float)srcY, (float)srcW, (float)srcH, (float)dstX, (float)dstY, (float)scale, r, g, b);
 }
 
+#ifdef STD3D_SUPPORTS_HD_ASSETS
 uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
 {
     if (Main_bHeadless || !pBmp)
@@ -752,8 +759,7 @@ uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
     if (pBmp->bPngUploadFailed || !pBmp->pPngRgbaData || pBmp->pngWidth <= 0 || pBmp->pngHeight <= 0)
         return 0;
 
-    GLint maxTexSize = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+    int maxTexSize = std3D_GetCaps()->maxTexSize;
     if (maxTexSize > 0 && (pBmp->pngWidth > maxTexSize || pBmp->pngHeight > maxTexSize))
     {
         stdPlatform_Printf("std3D(GL11): PNG bitmap %dx%d exceeds GL_MAX_TEXTURE_SIZE (%d)\n", pBmp->pngWidth, pBmp->pngHeight, maxTexSize);
@@ -806,6 +812,7 @@ uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
 
     return tex;
 }
+#endif
 
 static void std3D_EmitMenuRgbaQuadCb(
     uint32_t texId,
@@ -975,11 +982,13 @@ void std3D_DrawMenu()
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
     // 1. Optional HD PNG menu background + opaque panel backing rects
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_ALPHA_TEST);
     GLuint lastRgbaTex = (GLuint)~0u;
     jkGuiRend_EmitMenuBackground(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+#endif
 
     // 2. 8-bit paletted Video_menuBuffer layer (menus, cutscenes, or in-game HUD)
     glDisable(GL_BLEND);
@@ -989,11 +998,13 @@ void std3D_DrawMenu()
     Video_EmitMenuOrHudSubrects(dw, dh, 0, 0, std3D_MenuSubrectEmitCb, NULL);
 
     // 3. Retained HD PNG menu font glyphs
+#ifdef STD3D_SUPPORTS_HD_ASSETS
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_ALPHA_TEST);
     lastRgbaTex = (GLuint)~0u;
     jkGuiRend_EmitPngFontGlyphs(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+#endif
 
     // Composite the accumulated HUD/UI overlay on top of the menu/scene.
     std3D_DrawUIRenderList();
@@ -1037,7 +1048,37 @@ void std3D_ReleaseVBuffer(tVBuffer* pVBuf)
     pVBuf->gpuSyncedGen = 0;
 }
 
-int std3D_HasOffscreenCanvas(void) { return 0; }
+const std3DCaps* std3D_GetCaps(void)
+{
+    static std3DCaps caps;
+    if (Main_bHeadless)
+    {
+        caps.bHasOffscreenFbo = 0;
+        caps.bHasShaderPalette = 0;
+        caps.bHasRgbaTextures = 0;
+        caps.bHasReadback = 0;
+        caps.maxTexSize = 0;
+        return &caps;
+    }
+
+    caps.bHasOffscreenFbo = 0;
+    caps.bHasShaderPalette = 0;
+    caps.bHasRgbaTextures = 1;
+    caps.bHasReadback = 1;
+    if (std3D_bHasInitted)
+    {
+        GLint maxTexSize = 1024;
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexSize);
+        caps.maxTexSize = (maxTexSize > 0) ? (int)maxTexSize : 1024;
+    }
+    else if (caps.maxTexSize <= 0)
+    {
+        caps.maxTexSize = 1024;
+    }
+    return &caps;
+}
+
+int std3D_HasOffscreenCanvas(void) { return std3D_GetCaps()->bHasOffscreenFbo; }
 void std3D_SetOffscreenCanvas(rdCanvas* pCanvas) { (void)pCanvas; }
 void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
 {

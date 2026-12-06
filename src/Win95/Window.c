@@ -676,7 +676,7 @@ void Window_RenderProbeApplySettings(void)
 
 void Window_RenderProbeGameplayFrame(void)
 {
-#if defined(TARGET_CAN_JKGM) && !defined(RENDER_GL11)
+#ifdef STD3D_SUPPORTS_CAPTURE
     if (!Window_bRenderProbe || g_should_exit) return;
     uint64_t now = SDL_GetTicks();
     if (!Window_probeGameplayStarted) Window_probeGameplayStarted = now;
