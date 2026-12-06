@@ -715,8 +715,6 @@ int last_jkQuakeConsole_bOpen = 0;
 int Window_menu_mouseX = 0;
 int Window_menu_mouseY = 0;
 
-extern int jkGuiBuildMulti_bRendering;
-
 // map raw SDL window coords into the letterboxed 640x480 canvas.
 // The same 4:3 pillarbox math the GL present side uses (std3D_DrawMenu)
 static void Window_TranslateMouseToCanvas(int rawX, int rawY, int* pOutX, int* pOutY)
@@ -1029,24 +1027,12 @@ void Window_UpdateHeadless()
 
     if (!jkGame_isDDraw)
     {
-
-        if (!jkGuiBuildMulti_bRendering) {
-            std3D_StartScene();
+        std3D_StartScene();
 #ifdef QUAKE_CONSOLE
-            jkQuakeConsole_Render();
+        jkQuakeConsole_Render();
 #endif
-            std3D_DrawMenu();
-            std3D_EndScene();
-            //SDL_GL_SwapWindow(displayWindow);
-        }
-        else {
-#ifdef QUAKE_CONSOLE
-            jkQuakeConsole_Render();
-#endif
-            std3D_DrawMenu();
-            //SDL_GL_SwapWindow(displayWindow);
-            //menu_framelimit_amt_ms = 64;
-        }
+        std3D_DrawMenu();
+        std3D_EndScene();
     }
     else
     {
@@ -1629,23 +1615,13 @@ void Window_SdlUpdate()
 
         SDL_SetWindowRelativeMouseMode(displayWindow, false);
 
-        if (!jkGuiBuildMulti_bRendering) {
-            std3D_StartScene();
+        std3D_StartScene();
 #ifdef QUAKE_CONSOLE
-            jkQuakeConsole_Render();
+        jkQuakeConsole_Render();
 #endif
-            std3D_DrawMenu();
-            std3D_EndScene();
-            SDL_GL_SwapWindow(displayWindow);
-        }
-        else {
-#ifdef QUAKE_CONSOLE
-            jkQuakeConsole_Render();
-#endif
-            std3D_DrawMenu();
-            SDL_GL_SwapWindow(displayWindow);
-            //menu_framelimit_amt_ms = 64;
-        }
+        std3D_DrawMenu();
+        std3D_EndScene();
+        SDL_GL_SwapWindow(displayWindow);
 
         if (Window_needsRecreate) {
             std3D_PurgeEntireTextureCache();
@@ -1726,6 +1702,9 @@ void Window_SdlUpdateModal()
 void Window_SdlVblank()
 {
     if (Main_bHeadless) return;
+    // Added: menu sub-canvas 3D passes (character preview, DroidWorks 3D views, map screen)
+    // call rdFinishFrame() mid-paint; only full-screen gameplay swaps in vblank.
+    if (!jkGame_isDDraw) return;
 #if !defined(RENDER_GL11)
 #ifdef OPENJKDF2_ENABLE_CAPTURE
     if (stdCapture_FrameReady()) stdCapture_Complete(std3D_CaptureInspectionFrame());
@@ -1735,9 +1714,6 @@ void Window_SdlVblank()
     //static uint32_t roundtrip = 0;
     //uint32_t before = stdPlatform_GetTimeMsec();
     jkGame_ScreenshotFlush(); // Added: F12 shots capture the finished frame
-#ifdef ARCH_WASM
-    if (!jkGuiBuildMulti_bRendering)
-#endif
     SDL_GL_SwapWindow(displayWindow);
     //uint32_t after = stdPlatform_GetTimeMsec();
     //printf("%u %u\n", after-before, before-roundtrip);

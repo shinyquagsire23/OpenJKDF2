@@ -12,7 +12,3 @@ int32_t openjkdf2_restartMode = OPENJKDF2_RESTART_NONE;
 char openjkdf2_aOrigCwd[512];
 char openjkdf2_aRestartPath[256];
 char* openjkdf2_pExecutablePath = "";
-
-#ifdef TARGET_NO_MULTIPLAYER_MENUS
-int jkGuiBuildMulti_bRendering = 0;
-#endif

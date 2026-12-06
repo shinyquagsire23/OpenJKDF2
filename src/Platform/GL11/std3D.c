@@ -103,6 +103,8 @@ static int      std3D_menuTexW = 0;
 static int      std3D_menuTexH = 0;
 static int      std3D_menuWinW = 0;  // drawable size captured for the subrect helper
 static int      std3D_menuWinH = 0;
+static rdColor24 std3D_menuPalCache[256];
+static int       std3D_bMenuPalValid = 0;
 
 // UI / HUD overlay render list (ported from the modern backend). HUD status
 // bitmaps (health/shield/force/items) and GPU-path font glyphs accumulate
@@ -165,6 +167,7 @@ int std3D_Startup()
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
     }
 
+    std3D_bMenuPalValid = 0;
     std3D_bHasInitted = 1;
     return 1;
 }
@@ -185,6 +188,7 @@ void std3D_Shutdown()
     }
     std3D_menuTexW = 0;
     std3D_menuTexH = 0;
+    std3D_bMenuPalValid = 0;
 
     if (std3D_uiWhiteTex)
     {
@@ -417,8 +421,9 @@ int std3D_AddToTextureCache(tVBuffer* vbuf, rdDDrawSurface* texture, int is_alph
 
     uint32_t width  = vbuf->format.width;
     uint32_t height = vbuf->format.height;
-    uint8_t*  src8  = (uint8_t*)vbuf->sdlSurface->pixels;
-    uint16_t* src16 = (uint16_t*)vbuf->sdlSurface->pixels;
+    uint8_t*  src8  = (uint8_t*)stdDisplay_VBufferGetPixels(vbuf);
+    uint16_t* src16 = (uint16_t*)src8;
+    if (!src8 || !width || !height) return 1;
 
     GLuint image_texture;
     glGenTextures(1, &image_texture);
@@ -442,26 +447,32 @@ int std3D_AddToTextureCache(tVBuffer* vbuf, rdDDrawSurface* texture, int is_alph
         // GL 1.1 has no packed-pixel upload formats, so expand 565/1555 to RGBA8
         // on the CPU and request a 16-bit internal format to keep VRAM small.
         texture->is_16bit = 1;
+        uint32_t rowStride16 = vbuf->format.rowSize / 2;
+        if (rowStride16 < width) rowStride16 = width;
         uint32_t* image_data = (uint32_t*)malloc((size_t)width * height * 4);
-        for (uint32_t i = 0; i < width * height; i++)
+        for (uint32_t y = 0; y < height; y++)
         {
-            uint16_t val = src16[i];
-            uint8_t r8, g8, b8, a8;
-            if (!is_alpha_tex) // RGB565
+            const uint16_t* pRow16 = src16 + (size_t)y * rowStride16;
+            for (uint32_t x = 0; x < width; x++)
             {
-                r8 = std3D_Expand5((val >> 11) & 0x1F);
-                g8 = std3D_Expand6((val >> 5)  & 0x3F);
-                b8 = std3D_Expand5((val >> 0)  & 0x1F);
-                a8 = 0xFF;
+                uint16_t val = pRow16[x];
+                uint8_t r8, g8, b8, a8;
+                if (!is_alpha_tex) // RGB565
+                {
+                    r8 = std3D_Expand5((val >> 11) & 0x1F);
+                    g8 = std3D_Expand6((val >> 5)  & 0x3F);
+                    b8 = std3D_Expand5((val >> 0)  & 0x1F);
+                    a8 = 0xFF;
+                }
+                else // RGB1555
+                {
+                    a8 = (val >> 15) ? 0xFF : 0x00;
+                    r8 = std3D_Expand5((val >> 10) & 0x1F);
+                    g8 = std3D_Expand5((val >> 5)  & 0x1F);
+                    b8 = std3D_Expand5((val >> 0)  & 0x1F);
+                }
+                image_data[(size_t)y * width + x] = (uint32_t)r8 | ((uint32_t)g8 << 8) | ((uint32_t)b8 << 16) | ((uint32_t)a8 << 24);
             }
-            else // RGB1555
-            {
-                a8 = (val >> 15) ? 0xFF : 0x00;
-                r8 = std3D_Expand5((val >> 10) & 0x1F);
-                g8 = std3D_Expand5((val >> 5)  & 0x1F);
-                b8 = std3D_Expand5((val >> 0)  & 0x1F);
-            }
-            image_data[i] = (uint32_t)r8 | ((uint32_t)g8 << 8) | ((uint32_t)b8 << 16) | ((uint32_t)a8 << 24);
         }
         glTexImage2D(GL_TEXTURE_2D, 0, is_alpha_tex ? GL_RGB5_A1 : GL_RGB5,
                      width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
@@ -471,6 +482,8 @@ int std3D_AddToTextureCache(tVBuffer* vbuf, rdDDrawSurface* texture, int is_alph
     {
         texture->is_16bit = 0;
         uint8_t* pal = (uint8_t*)vbuf->palette; // 3 bytes/entry when present
+        uint32_t rowStride8 = vbuf->format.rowSize;
+        if (rowStride8 < width) rowStride8 = width;
 
         if (std3D_bHasPalettedTex)
         {
@@ -493,26 +506,34 @@ int std3D_AddToTextureCache(tVBuffer* vbuf, rdDDrawSurface* texture, int is_alph
                 table[k*4+3] = (k == 0 && !no_alpha) ? 0x00 : 0xFF;
             }
             std3D_glColorTableEXT(GL_TEXTURE_2D, GL_RGBA8, 256, GL_RGBA, GL_UNSIGNED_BYTE, table);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint)rowStride8);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_COLOR_INDEX8_EXT, width, height, 0,
                          GL_COLOR_INDEX, GL_UNSIGNED_BYTE, src8);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         }
         else
         {
             // Software fallback: expand 8-bit indices through the palette to RGBA8.
             uint32_t* image_data = (uint32_t*)malloc((size_t)width * height * 4);
-            for (uint32_t i = 0; i < width * height; i++)
+            for (uint32_t y = 0; y < height; y++)
             {
-                uint8_t idx = src8[i];
-                uint8_t r, g, b;
-                if (pal) { r = pal[idx*3+0]; g = pal[idx*3+1]; b = pal[idx*3+2]; }
-                else if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->colormaps)
+                const uint8_t* pRow8 = src8 + (size_t)y * rowStride8;
+                for (uint32_t x = 0; x < width; x++)
                 {
-                    rdColor24* c = &sithWorld_g_pCurrentWorld->colormaps->colors[idx];
-                    r = c->r; g = c->g; b = c->b;
+                    uint8_t idx = pRow8[x];
+                    uint8_t r, g, b;
+                    if (pal) { r = pal[idx*3+0]; g = pal[idx*3+1]; b = pal[idx*3+2]; }
+                    else if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->colormaps)
+                    {
+                        rdColor24* c = &sithWorld_g_pCurrentWorld->colormaps->colors[idx];
+                        r = c->r; g = c->g; b = c->b;
+                    }
+                    else { r = std3D_currentPalette[idx].r; g = std3D_currentPalette[idx].g; b = std3D_currentPalette[idx].b; }
+                    uint8_t a = (idx == 0 && !no_alpha) ? 0x00 : 0xFF;
+                    image_data[(size_t)y * width + x] = (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)a << 24);
                 }
-                else { r = std3D_currentPalette[idx].r; g = std3D_currentPalette[idx].g; b = std3D_currentPalette[idx].b; }
-                uint8_t a = (idx == 0 && !no_alpha) ? 0x00 : 0xFF;
-                image_data[i] = (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)a << 24);
             }
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
             free(image_data);
@@ -684,24 +705,15 @@ void std3D_DrawMenu()
 {
     if (Main_bHeadless) return;
 
-    // Read the SDL surface pixels directly (like the modern backend): the engine
-    // leaves the menu buffer unlocked when it's not actively drawing, which nulls
-    // surface_lock_alloc -- but sdlSurface->pixels is always valid for a software
-    // surface.
-    if (!Video_menuBuffer.sdlSurface) return;
-
     const int srcW = Video_menuBuffer.format.width;
     const int srcH = Video_menuBuffer.format.height;
-    const uint8_t* pSrc = (const uint8_t*)Video_menuBuffer.sdlSurface->pixels;
+    const uint8_t* pSrc = (const uint8_t*)stdDisplay_VBufferGetPixels(&Video_menuBuffer);
     if (srcW <= 0 || srcH <= 0 || !pSrc) return;
 
-    const uint32_t srcPitch = Video_menuBuffer.sdlSurface->pitch;
+    const uint32_t srcPitch = Video_menuBuffer.format.rowSize;
 
     // (Re)allocate the CPU scratch buffer and GL texture when dimensions change.
-    // RGBA: palette index 0 is the color-key (transparent) entry -> alpha 0, so
-    // the 3D scene shows through where the HUD/menu buffer is empty (this pass is
-    // also the in-game 2D/HUD compositing step, called every frame from
-    // jkGame_Render -- it must NOT clear or opaquely overpaint the 3D scene).
+    int bResized = 0;
     if (std3D_menuTexW != srcW || std3D_menuTexH != srcH || !std3D_menuTexId)
     {
         if (std3D_pMenuRGB) free(std3D_pMenuRGB);
@@ -719,36 +731,74 @@ void std3D_DrawMenu()
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, srcW, srcH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        std3D_bMenuPalValid = 0;
+        bResized = 1;
     }
     if (!std3D_pMenuRGB) return;
 
-    // Expand the 8-bit indices through the display palette into RGBA8888;
-    // index 0 -> fully transparent (matches menu_f.glsl's `if (index == 0) discard`).
-    for (int y = 0; y < srcH; ++y)
+    int bPalChanged = (!std3D_bMenuPalValid ||
+                       memcmp(std3D_menuPalCache, stdDisplay_masterPalette, sizeof(std3D_menuPalCache)) != 0);
+    if (bPalChanged)
     {
-        const uint8_t* pRow = pSrc + (size_t)y * srcPitch;
-        uint8_t* pDst = std3D_pMenuRGB + (size_t)y * srcW * 4;
-        for (int x = 0; x < srcW; ++x)
+        memcpy(std3D_menuPalCache, stdDisplay_masterPalette, sizeof(std3D_menuPalCache));
+        std3D_bMenuPalValid = 1;
+    }
+
+    int y0 = 0;
+    int y1 = 0;
+    if (bResized || bPalChanged)
+    {
+        y0 = 0;
+        y1 = srcH;
+    }
+    else if (Video_menuBuffer.bDirty || Video_menuBuffer.dirtyGen != Video_menuBuffer.gpuSyncedGen)
+    {
+        if (Video_menuBuffer.bDirty && Video_menuBuffer.dirtyRect.height > 0)
         {
-            uint8_t idx = pRow[x];
-            if (idx == 0)
-            {
-                *pDst++ = 0; *pDst++ = 0; *pDst++ = 0; *pDst++ = 0;
-            }
-            else
-            {
-                const rdColor24* pCol = &stdDisplay_masterPalette[idx];
-                *pDst++ = pCol->r;
-                *pDst++ = pCol->g;
-                *pDst++ = pCol->b;
-                *pDst++ = 255;
-            }
+            y0 = Video_menuBuffer.dirtyRect.y;
+            y1 = y0 + Video_menuBuffer.dirtyRect.height;
+            if (y0 < 0) y0 = 0;
+            if (y1 > srcH) y1 = srcH;
+        }
+        else
+        {
+            y0 = 0;
+            y1 = srcH;
         }
     }
 
     glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, srcW, srcH, GL_RGBA, GL_UNSIGNED_BYTE, std3D_pMenuRGB);
+    if (y1 > y0)
+    {
+        // Expand only dirty 8-bit rows through the display palette into RGBA8888;
+        // index 0 -> fully transparent (matches menu_f.glsl's `if (index == 0) discard`).
+        for (int y = y0; y < y1; ++y)
+        {
+            const uint8_t* pRow = pSrc + (size_t)y * srcPitch;
+            uint8_t* pDst = std3D_pMenuRGB + (size_t)y * srcW * 4;
+            for (int x = 0; x < srcW; ++x)
+            {
+                uint8_t idx = pRow[x];
+                if (idx == 0)
+                {
+                    *pDst++ = 0; *pDst++ = 0; *pDst++ = 0; *pDst++ = 0;
+                }
+                else
+                {
+                    const rdColor24* pCol = &stdDisplay_masterPalette[idx];
+                    *pDst++ = pCol->r;
+                    *pDst++ = pCol->g;
+                    *pDst++ = pCol->b;
+                    *pDst++ = 255;
+                }
+            }
+        }
+
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, srcW, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, std3D_pMenuRGB + (size_t)y0 * srcW * 4);
+        stdDisplay_VBufferClearDirty(&Video_menuBuffer);
+    }
 
     // Query the real drawable size (HiDPI-safe) rather than Window_xSize, which
     // may not be updated until the first resize event.
@@ -773,8 +823,6 @@ void std3D_DrawMenu()
     glEnable(GL_ALPHA_TEST);
     glAlphaFunc(GL_GREATER, 0.5f); // discard transparent (index-0) texels
     glEnable(GL_TEXTURE_2D);
-
-    extern int jkGuiBuildMulti_bRendering;
 
     if (jkCutscene_isRendering)
     {
@@ -832,7 +880,7 @@ void std3D_DrawMenu()
         // Pause text
         std3D_DrawMenuSubrect(0, 10, 640, 40, shift_x + pause_x, shift_y, upscale3, 255, 255, 255);
     }
-    else if (!jkGame_isDDraw || jkGuiBuildMulti_bRendering)
+    else if (!jkGame_isDDraw)
     {
         // Full-screen GUI menus render at a fixed 640x480 in the top-left of the
         // menu buffer; sample that sub-rect and pillarbox to a 4:3 aspect.
@@ -859,7 +907,47 @@ void std3D_DrawMenu()
     glDepthMask(GL_TRUE);
 }
 void std3D_DrawSceneFbo() {}
-void std3D_FreeResources() {}
+void std3D_FreeResources()
+{
+    std3D_Shutdown();
+    std3D_ReleaseVBuffer(&Video_menuBuffer);
+}
+
+uint32_t std3D_SyncVBuffer(tVBuffer* pVBuf)
+{
+    (void)pVBuf;
+    return 0;
+}
+
+void std3D_ReleaseVBuffer(tVBuffer* pVBuf)
+{
+    if (!pVBuf)
+        return;
+    if (pVBuf == &Video_menuBuffer && std3D_menuTexId)
+    {
+        if (std3D_bHasInitted && !Main_bHeadless)
+            glDeleteTextures(1, &std3D_menuTexId);
+        std3D_menuTexId = 0;
+        std3D_menuTexW = 0;
+        std3D_menuTexH = 0;
+        std3D_bMenuPalValid = 0;
+    }
+    pVBuf->gpuHandle = 0;
+    pVBuf->gpuWidth = 0;
+    pVBuf->gpuHeight = 0;
+    pVBuf->gpuSyncedGen = 0;
+}
+
+int std3D_HasOffscreenCanvas(void) { return 0; }
+void std3D_SetOffscreenCanvas(rdCanvas* pCanvas) { (void)pCanvas; }
+void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+{
+    (void)pDst; (void)pSrc; (void)dstX; (void)dstY; (void)pSrcRect;
+}
+void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
+{
+    (void)pDst; (void)pOverwriteRect;
+}
 int  std3D_DrawOverlay() { return 1; }
 void std3D_InitializeViewport(rdRect* viewRect) {}
 int  std3D_GetValidDimensions(int a1, int a2, int a3, int a4) { return 1; }
@@ -899,14 +987,15 @@ int std3D_AddBitmapToTextureCache(stdBitmap* texture, int mipIdx, int is_alpha_t
     if (!texture->abLoadedToGPU || texture->abLoadedToGPU[mipIdx]) return 1;
 
     tVBuffer* vbuf = texture->mipSurfaces[mipIdx];
-    if (!vbuf || !vbuf->sdlSurface) return 1;
+    if (!vbuf) return 1;
 
     uint32_t width  = vbuf->format.width;
     uint32_t height = vbuf->format.height;
     if (!width || !height) return 1;
 
-    uint8_t*  src8  = (uint8_t*)vbuf->sdlSurface->pixels;
-    uint16_t* src16 = (uint16_t*)vbuf->sdlSurface->pixels;
+    uint8_t*  src8  = (uint8_t*)stdDisplay_VBufferGetPixels(vbuf);
+    uint16_t* src16 = (uint16_t*)src8;
+    if (!src8) return 1;
 
     GLuint image_texture;
     glGenTextures(1, &image_texture);
@@ -998,13 +1087,11 @@ void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dst
         std3D_AddBitmapToTextureCache(pBmp, mipIdx, !(pBmp->palFmt & 1), 0);
     if (!pBmp->abLoadedToGPU[mipIdx]) return;
 
-    extern int jkGuiBuildMulti_bRendering;
     int winW, winH;
     std3D_GetDrawableSize(&winW, &winH);
 
     float internalWidth  = (float)Video_menuBuffer.format.width;
     float internalHeight = (float)Video_menuBuffer.format.height;
-    if (jkGuiBuildMulti_bRendering) { internalWidth = 640.0f; internalHeight = 480.0f; }
     if (internalWidth < 1.0f || internalHeight < 1.0f) return;
 
     float scaleX_ = (float)winW / internalWidth;
@@ -1079,13 +1166,11 @@ void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color
 {
     if (Main_bHeadless || !std3D_bHasInitted || !dstRect) return;
 
-    extern int jkGuiBuildMulti_bRendering;
     int winW, winH;
     std3D_GetDrawableSize(&winW, &winH);
 
     float internalWidth  = (float)Video_menuBuffer.format.width;
     float internalHeight = (float)Video_menuBuffer.format.height;
-    if (jkGuiBuildMulti_bRendering) { internalWidth = 640.0f; internalHeight = 480.0f; }
     if (internalWidth < 1.0f || internalHeight < 1.0f) return;
     if (!dstRect->width || !dstRect->height) return;
 

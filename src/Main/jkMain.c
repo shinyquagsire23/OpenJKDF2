@@ -1692,14 +1692,12 @@ void jkMain_FixRes()
     stdDisplay_pCurVideoMode->format.rowWidth = newW;
     stdDisplay_pCurVideoMode->format.rowSize = newW;
     
-    Video_menuBuffer.format.rowWidth = newW;
-    Video_otherBuf.format.rowWidth = newW;
-    Video_menuBuffer.format.rowSize = newW;
-    Video_otherBuf.format.rowSize = newW;
-    Video_menuBuffer.format.width = newW;
-    Video_otherBuf.format.width = newW;
-    Video_menuBuffer.format.height = newH;
-    Video_otherBuf.format.height = newH;
+    // Added: resize VBuffers via stdDisplay so backing surfaces, strides, and GPU state stay synced
+    stdDisplay_VBufferResize(&Video_menuBuffer, newW, newH);
+    stdDisplay_VBufferResize(&Video_otherBuf, newW, newH);
+#if defined(SDL2_RENDER)
+    stdDisplay_VBufferResize(&Video_overlayMapBuffer, newW, newH);
+#endif
     
     _memcpy(&Video_format, &stdDisplay_pCurVideoMode->format, sizeof(tRasterInfo));
     _memcpy(&Video_format2, &stdDisplay_pCurVideoMode->format, sizeof(tRasterInfo));
@@ -1798,14 +1796,12 @@ int jkMain_SetVideoMode()
     stdDisplay_pCurVideoMode->format.rowWidth = newW;
     stdDisplay_pCurVideoMode->format.rowSize = newW;
     
-    Video_menuBuffer.format.rowWidth = newW;
-    Video_otherBuf.format.rowWidth = newW;
-    Video_menuBuffer.format.rowSize = newW;
-    Video_otherBuf.format.rowSize = newW;
-    Video_menuBuffer.format.width = newW;
-    Video_otherBuf.format.width = newW;
-    Video_menuBuffer.format.height = newH;
-    Video_otherBuf.format.height = newH;
+    // Added: resize VBuffers via stdDisplay so backing surfaces, strides, and GPU state stay synced
+    stdDisplay_VBufferResize(&Video_menuBuffer, newW, newH);
+    stdDisplay_VBufferResize(&Video_otherBuf, newW, newH);
+#if defined(SDL2_RENDER)
+    stdDisplay_VBufferResize(&Video_overlayMapBuffer, newW, newH);
+#endif
     
     _memcpy(&Video_format, &stdDisplay_pCurVideoMode->format, sizeof(tRasterInfo));
     _memcpy(&Video_format2, &stdDisplay_pCurVideoMode->format, sizeof(tRasterInfo));

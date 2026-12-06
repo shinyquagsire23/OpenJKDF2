@@ -101,7 +101,6 @@ int rdCamera_SetCurrent(rdCamera *pCamera)
     return 1;
 }
 
-extern int jkGuiBuildMulti_bRendering;
 int rdCamera_SetFOV(rdCamera *pCamera, flex_t fov)
 {
     if ( fov < 5.0 )
@@ -114,7 +113,7 @@ int rdCamera_SetFOV(rdCamera *pCamera, flex_t fov)
     }
 
 #ifdef QOL_IMPROVEMENTS
-    if (!jkGuiBuildMulti_bRendering && jkPlayer_fovIsVertical && pCamera->aspectRatio != 0.0) {
+    if (sithWorld_g_pCurrentWorld != NULL && jkPlayer_fovIsVertical && pCamera->aspectRatio != 0.0) {
         pCamera->fov = stdMath_ArcTan3(1.0, stdMath_Tan(fov * 0.5) / pCamera->aspectRatio) * -2.0;
 
         if ( pCamera->fov < 5.0 )

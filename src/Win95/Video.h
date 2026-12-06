@@ -20,7 +20,6 @@ int Video_SetVideoDesc(const void *color_buf);
 extern rdCanvas* Video_pCanvasOverlayMap;
 extern tVBuffer* Video_pOverlayMapBuffer;
 extern tVBuffer Video_overlayMapBuffer;
-extern uint32_t Video_overlayTexId;
 #endif
 
 #ifdef RDRASTER_SOFTWARE_RENDERER

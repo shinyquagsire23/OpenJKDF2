@@ -143,6 +143,16 @@ void std3D_DrawUIClearedRect(uint8_t palIdx, rdRect* dstRect);
 void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t color_a, rdRect* dstRect);
 int std3D_IsReady();
 
+// Added: VBuffer GPU surface sync/release hooks
+uint32_t std3D_SyncVBuffer(tVBuffer* pVBuf);
+void std3D_ReleaseVBuffer(tVBuffer* pVBuf);
+
+// Added: Offscreen 3D rdCanvas / tVBuffer compositing hooks
+int std3D_HasOffscreenCanvas(void);
+void std3D_SetOffscreenCanvas(rdCanvas* pCanvas);
+void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect);
+void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect);
+
 // Added: PNG font replacement - register atlas with original SFT bitmap.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
 // Added: PNG font replacement - invalidate glyphs in a redrawn region.

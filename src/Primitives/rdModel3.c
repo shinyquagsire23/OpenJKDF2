@@ -30,7 +30,6 @@
 #include "Engine/rdMaterial.h"
 #include "Platform/std3D.h"
 extern int jkPlayer_bEnableTexturePrecache;
-extern int jkGuiBuildMulti_bRendering;
 #endif
 
 model3Loader_t rdModel3_RegisterLoader(model3Loader_t pfFunc)
@@ -1891,7 +1890,7 @@ void rdModel3_PreloadMaterials(rdModel3 *pModel3) {
     if (!pModel3 || !pModel3->aMaterials) {
         return;
     }
-    if (!jkPlayer_bEnableTexturePrecache || jkGuiBuildMulti_bRendering) {
+    if (!jkPlayer_bEnableTexturePrecache || sithWorld_g_pCurrentWorld == NULL) {
         return;
     }
     if (!std3D_IsReady()) {

@@ -270,9 +270,6 @@ static rdRect jkGuiBuildMulti_rect_5353C8 = {315, 115, 260, 260};
 #define BUILDMULTI_SWITCH_DELAY_MS (10)
 #endif
 
-// Added
-int32_t jkGuiBuildMulti_bRendering = 0;
-
 void jkGuiBuildMulti_StartupEditCharacter()
 {
     jkGui_InitMenu(&jkGuiBuildMulti_menu, jkGui_stdBitmaps[JKGUI_BM_BK_BUILD_MULTI]);
@@ -282,9 +279,6 @@ void jkGuiBuildMulti_ShutdownEditCharacter()
 {
     // Added: clean reset
     jkGuiBuildMulti_jediRank = 0;
-    jkGuiBuildMulti_bRendering = 0;
-
-    ;
 }
 
 rdModel3* jkGuiBuildMulti_ModelLoader(const char *pCharFpath, int unused)
@@ -348,9 +342,6 @@ void jkGuiBuildMulti_ThingInit(char *pModelFpath)
 {
     rdPuppet *pPuppet; // [esp-8h] [ebp-18h]
 
-    int32_t tmp = jkGuiBuildMulti_bRendering; // Added
-    jkGuiBuildMulti_bRendering = 1; // Added
-
     jkGuiBuildMulti_model = rdModel3_Load(pModelFpath);
     jkGuiBuildMulti_thing = rdThing_New(0);
     rdThing_SetModel3(jkGuiBuildMulti_thing, jkGuiBuildMulti_model);
@@ -362,24 +353,14 @@ void jkGuiBuildMulti_ThingInit(char *pModelFpath)
     rdPuppet_PlayTrack(pPuppet, jkGuiBuildMulti_trackNum);
     rdPuppet_SetTrackSpeed(jkGuiBuildMulti_thing->puppet, jkGuiBuildMulti_trackNum, 150.0);
     _memcpy(&jkGuiBuildMulti_matrix, &rdroid_identMatrix34, sizeof(jkGuiBuildMulti_matrix));
-
-    jkGuiBuildMulti_bRendering = tmp; // Added
 }
 
 void jkGuiBuildMulti_ThingCleanup()
 {
-    int32_t tmp = jkGuiBuildMulti_bRendering; // Added
-    jkGuiBuildMulti_bRendering = 1; // Added
-
-    // Added
-    //std3D_PurgeTextureCache();
-
     rdPuppet_RemoveTrack(jkGuiBuildMulti_thing->puppet, jkGuiBuildMulti_trackNum);
     rdKeyframe_Free(jkGuiBuildMulti_keyframe);
     rdThing_Free(jkGuiBuildMulti_thing);
     rdModel3_Free(jkGuiBuildMulti_model);
-
-    jkGuiBuildMulti_bRendering = tmp; // Added
 }
 
 // MOTS altered
@@ -590,15 +571,15 @@ LABEL_32:
                 break;
             case 109:
                 jkPlayer_FixStars();
-                jkGuiBuildMulti_bRendering = 0; // Added
                 if (!Main_bMotsCompat || jkPlayer_personality == 1) {
                     jkGuiForce_Show(1, 1, 0, &jkGuiBuildMulti_waTmp[32], 0, 0);
                 }
                 else {
                     jkGuiForce_Show(0, 1, 0, &jkGuiBuildMulti_waTmp[32], 0, 0);
                 }
-                
-                jkGuiBuildMulti_bRendering = 1; // Added
+                // Added: restore preview camera/colormap if jkGuiForce or nested menus touched rdroid state
+                rdColormap_SetCurrent(&jkGuiBuildMulti_colormap);
+                rdCamera_SetCurrent(jkGuiBuildMulti_pCamera);
                 v16 = 1;
                 break;
         }
@@ -625,11 +606,6 @@ LABEL_32:
     jkGui_SetModeGame();
 
     // Added
-    //std3D_PurgeTextureCache();
-
-    jkGuiBuildMulti_bRendering = 0; // Added
-
-    // Added
     stdBitmap_UnloadData(jkGui_stdBitmaps[JKGUI_BM_BK_BUILD_MULTI]);
 
     return v18;
@@ -638,9 +614,6 @@ LABEL_32:
 int jkGuiBuildMulti_DisplayModel()
 {
     tRasterInfo v1; // [esp+8h] [ebp-4Ch] BYREF
-
-    int32_t tmp = jkGuiBuildMulti_bRendering; // Added
-    jkGuiBuildMulti_bRendering = 1; // Added
 
     rdOpen(0);
     rdColormap_LoadEntry("misc\\cmp\\UIColormap.cmp", &jkGuiBuildMulti_colormap);
@@ -690,8 +663,6 @@ int jkGuiBuildMulti_DisplayModel()
     jkGuiBuildMulti_pModelGun = rdModel3_Load("bryg.3do");
     jkGuiBuildMulti_pThingGun = rdThing_New(0);
     int32_t ret = rdThing_SetModel3(jkGuiBuildMulti_pThingGun, jkGuiBuildMulti_pModelGun);
-
-    jkGuiBuildMulti_bRendering = tmp; // Added
     return ret;
 }
 
@@ -704,8 +675,6 @@ void jkGuiBuildMulti_ModelDrawer(jkGuiElement *pElement, jkGuiMenu *pMenu, tVBuf
     flex_t v9; // [esp+8h] [ebp-14h]
     rdVector3 rot; // [esp+10h] [ebp-Ch] BYREF
     flex_t a2a; // [esp+24h] [ebp+8h]
-
-    jkGuiBuildMulti_bRendering = 1;
 
     if ( jkGuiBuildMulti_lastModelDrawMs )
     {
@@ -1095,7 +1064,6 @@ LABEL_8:
         }
     }
     while ( v3 );
-    jkGuiBuildMulti_bRendering = 0; // Added
     jkGuiRend_DarrayFree(&darr);
     jkGui_SetModeGame();
     return v9;

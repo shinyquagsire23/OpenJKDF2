@@ -50,6 +50,7 @@ static int std3D_bPvrReady   = 0;  // pvr_init done once; never torn down (the P
 static int std3D_bInScene   = 0;
 static int std3D_bOpListOpen = 0;
 static int std3D_bMenuPending = 0;
+static int std3D_bMenuTexUploaded = 0;
 
 // --- Render list (points straight at rdCache's buffers; DSi-style zero-copy) ---
 // Instead of memcpy'ing into big static arrays, we keep pointers into rdCache's own
@@ -233,6 +234,7 @@ int std3D_Startup()
     if (maple_enum_dev(3, 0) != NULL) std3D_bBorderTrace = 1;
 #endif
 
+    std3D_bMenuTexUploaded = 0;
     std3D_bHasInitted = 1;
     return 1;
 }
@@ -1017,17 +1019,22 @@ void std3D_DrawMenu()
     }
 
     // Copy the raw 8-bit indices straight into the staging buffer -- no per-pixel
-    // palette expansion; the PVR does the lookup. (The unused padding columns/rows
-    // are never sampled by the overlay quad, so they don't need clearing.)
-    for (int y = 0; y < h; y++)
+    // palette expansion; the PVR does the lookup. Only re-stage and re-twiddle when
+    // Video_menuBuffer was dirtied since the last upload.
+    if (!std3D_bMenuTexUploaded || Video_menuBuffer.bDirty || Video_menuBuffer.dirtyGen != Video_menuBuffer.gpuSyncedGen)
     {
-        const uint8_t* srow = src + (size_t)y * pitch;
-        uint8_t* drow = std3D_pMenuStaging + (size_t)y * MENU_TEX_W;
-        memcpy(drow, srow, w);
-    }
+        for (int y = 0; y < h; y++)
+        {
+            const uint8_t* srow = src + (size_t)y * pitch;
+            uint8_t* drow = std3D_pMenuStaging + (size_t)y * MENU_TEX_W;
+            memcpy(drow, srow, w);
+        }
 
-    // pvr_txr_load_ex twiddles (required for paletted textures) during upload.
-    pvr_txr_load_ex(std3D_pMenuStaging, std3D_menuTex, MENU_TEX_W, MENU_TEX_H, PVR_TXRLOAD_8BPP);
+        // pvr_txr_load_ex twiddles (required for paletted textures) during upload.
+        pvr_txr_load_ex(std3D_pMenuStaging, std3D_menuTex, MENU_TEX_W, MENU_TEX_H, PVR_TXRLOAD_8BPP);
+        stdDisplay_VBufferClearDirty(&Video_menuBuffer);
+        std3D_bMenuTexUploaded = 1;
+    }
 #else
     // Expand the 8-bit menu buffer to ARGB1555 on the CPU and upload it untwiddled.
     static uint16_t pal1555[256];
@@ -1059,3 +1066,15 @@ void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dst
 void std3D_DrawUIBitmap(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dstY, rdRect* srcRect, flex_t scale, int bAlphaOverwrite) {}
 void std3D_DrawUIClearedRect(uint8_t palIdx, rdRect* dstRect) {}
 void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t color_a, rdRect* dstRect) {}
+uint32_t std3D_SyncVBuffer(tVBuffer* pVBuf) { (void)pVBuf; return 0; }
+void std3D_ReleaseVBuffer(tVBuffer* pVBuf) { (void)pVBuf; }
+int std3D_HasOffscreenCanvas(void) { return 0; }
+void std3D_SetOffscreenCanvas(rdCanvas* pCanvas) { (void)pCanvas; }
+void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+{
+    (void)pDst; (void)pSrc; (void)dstX; (void)dstY; (void)pSrcRect;
+}
+void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
+{
+    (void)pDst; (void)pOverwriteRect;
+}

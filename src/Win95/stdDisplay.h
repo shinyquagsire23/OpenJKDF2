@@ -52,6 +52,12 @@ void stdDisplay_SetGammaTable(int len, flex_d_t *table);
 uint8_t* stdDisplay_GetPalette();
 void stdDisplay_GammaCorrect(const void *pPal);
 
+// Added: VBuffer pixel accessor, dirty tracking, and resize helpers
+void* stdDisplay_VBufferGetPixels(const tVBuffer* pVBuf);
+void stdDisplay_VBufferMarkDirty(tVBuffer* pVBuf, const rdRect* pRect);
+void stdDisplay_VBufferClearDirty(tVBuffer* pVBuf);
+int stdDisplay_VBufferResize(tVBuffer* pVBuf, uint32_t width, uint32_t height);
+
 #if !defined(SDL2_RENDER) && defined(WIN32)
 static int (*stdDisplay_DrawAndFlipGdi)(uint32_t) = (void*)stdDisplay_DrawAndFlipGdi_ADDR;
 static int (*stdDisplay_SetCooperativeLevel)(uint32_t) = (void*)stdDisplay_SetCooperativeLevel_ADDR;
@@ -81,7 +87,7 @@ static void (*stdDisplay_RestoreDisplayMode)() = (void*)stdDisplay_RestoreDispla
 static tVBuffer* (*stdDisplay_VBufferConvertColorFormat)(void* a, tVBuffer* b) = (void*)stdDisplay_VBufferConvertColorFormat_ADDR;
 static int (*stdDisplay_GammaCorrect3)(int a1) = (void*)stdDisplay_GammaCorrect3_ADDR;
 #else
-extern uint32_t Video_menuTexId;
+extern int Video_bModeSet;
 void stdDisplay_RecreateTextures(void);
 
 int stdDisplay_Startup();

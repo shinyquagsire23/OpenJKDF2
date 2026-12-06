@@ -2207,3 +2207,15 @@ void std3D_DrawUIBitmap(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dstY, r
 void std3D_DrawUIClearedRect(uint8_t palIdx, rdRect* dstRect) {}
 void std3D_DrawUIClearedRectRGBA(uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t color_a, rdRect* dstRect) {}
 int std3D_IsReady() { return std3D_bHasInitted; }
+uint32_t std3D_SyncVBuffer(tVBuffer* pVBuf) { (void)pVBuf; return 0; }
+void std3D_ReleaseVBuffer(tVBuffer* pVBuf) { (void)pVBuf; }
+int std3D_HasOffscreenCanvas(void) { return 0; }
+void std3D_SetOffscreenCanvas(rdCanvas* pCanvas) { (void)pCanvas; }
+void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+{
+    (void)pDst; (void)pSrc; (void)dstX; (void)dstY; (void)pSrcRect;
+}
+void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
+{
+    (void)pDst; (void)pOverwriteRect;
+}

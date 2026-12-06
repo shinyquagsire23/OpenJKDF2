@@ -19,8 +19,6 @@
 
 #include <nds.h>
 
-extern int jkGuiBuildMulti_bRendering;
-
 static int dword_855E98 = 0;
 static int dword_855DE4 = 0;
 
@@ -545,32 +543,11 @@ void Window_SdlUpdate()
         //SDL_GL_SetSwapInterval(jkPlayer_enableVsync);
     }
 
-    //printf("Window_SdlUpdate %x %x\n", jkGame_isDDraw, jkGuiBuildMulti_bRendering);
-
     if (!jkGame_isDDraw)
     {
-        // Restore menu mouse position
-        if (jkGame_isDDraw != last_jkGame_isDDraw) {
-            //SDL_WarpMouseInWindow(displayWindow, Window_menu_mouseX, Window_menu_mouseY);
-        }
-
-        //SDL_SetRelativeMouseMode(SDL_FALSE);
-
-        //jkGuiRend_UpdateController();
-
-        if (!jkGuiBuildMulti_bRendering) {
-            std3D_StartScene();
-            //jkQuakeConsole_Render();
-            std3D_DrawMenu();
-            std3D_EndScene();
-            //SDL_GL_SwapWindow(displayWindow);
-        }
-        else {
-            //jkQuakeConsole_Render();
-            std3D_DrawMenu();
-            //SDL_GL_SwapWindow(displayWindow);
-            //menu_framelimit_amt_ms = 64;
-        }
+        std3D_StartScene();
+        std3D_DrawMenu();
+        std3D_EndScene();
 
         if (Window_needsRecreate) {
             std3D_PurgeEntireTextureCache();

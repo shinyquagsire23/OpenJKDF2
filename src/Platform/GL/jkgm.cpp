@@ -19,6 +19,13 @@
 #include "Platform/std3D.h"
 #include "stdPlatform.h"
 #include "jk.h"
+#ifndef EXPERIMENTAL_FIXED_POINT
+extern "C" {
+#endif
+#include "Win95/stdDisplay.h"
+#ifndef EXPERIMENTAL_FIXED_POINT
+}
+#endif
 
 namespace fs = std::filesystem;
 
@@ -77,7 +84,6 @@ extern int Main_bHeadless;
 #ifdef OPENJKDF2_ENABLE_CAPTURE
 extern int Window_bRenderProbe;
 #endif
-extern int jkGuiBuildMulti_bRendering;
 extern GLuint worldpal_texture;
 
 int compare_hashstr(uint8_t *p, const char* str){
@@ -547,8 +553,9 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
 {
     if (!vbuf || !texture) return "AAAAAAAAAA";
 
-    uint8_t* image_8bpp = (uint8_t*)vbuf->sdlSurface->pixels;
-    uint16_t* image_16bpp = (uint16_t*)vbuf->sdlSurface->pixels;
+    uint8_t* image_8bpp = (uint8_t*)stdDisplay_VBufferGetPixels(vbuf);
+    uint16_t* image_16bpp = (uint16_t*)image_8bpp;
+    if (!image_8bpp) return "AAAAAAAAAA";
     uint8_t* pal = (uint8_t*)vbuf->palette;
     
     uint32_t width, height;
@@ -562,12 +569,25 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
 
     if (!vbuf->format.format.is16bit)
     {
+        // Added: read palette directly from active world/UI colormap so JKGM hashes match even before std3D_StartScene syncs worldpal_data
+        const uint8_t* pal_bytes = NULL;
+        if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->colormaps)
+            pal_bytes = (const uint8_t*)sithWorld_g_pCurrentWorld->colormaps->colors;
+        else if (rdColormap_pCurMap)
+            pal_bytes = (const uint8_t*)rdColormap_pCurMap->colors;
+        else if (worldpal_data)
+            pal_bytes = (const uint8_t*)worldpal_data;
+        else if (pal)
+            pal_bytes = pal;
+        if (!pal_bytes)
+            return "AAAAAAAAAA";
+
         for (int i = 0; i < width*height; i++)
         {
             uint8_t val = image_8bpp[i];
-            uint8_t b = ((uint8_t*)worldpal_data)[val*3];
-            uint8_t g = ((uint8_t*)worldpal_data)[(val*3)+1];
-            uint8_t r = ((uint8_t*)worldpal_data)[(val*3)+2];
+            uint8_t b = pal_bytes[val*3];
+            uint8_t g = pal_bytes[(val*3)+1];
+            uint8_t r = pal_bytes[(val*3)+2];
 
             if (is_alpha_tex) {
                 uint16_t rgb565 = (((b >> 3) & 0x1F)<<0) | (((g >> 2) & 0x3F)<<5) | (((r >> 3) & 0x1F) << (6+5));
@@ -597,11 +617,8 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
     if (texture && texture->texture_loaded) return;
 
     // Also preload even if we have no jkgm stuff
-    if ((!jkGuiBuildMulti_bRendering && jkPlayer_bEnableTexturePrecache) && jkgm_fastpath_disable && vbuf && texture) {
-        // Causes some texture confusion when returning from jkGuiBuildMulti?
-        //printf("PreInit %s %x %x %p %x\n", material->mat_fpath, texture->texture_id, texture->texture_loaded, vbuf, std3D_loadedTexturesAmt);
+    if ((sithWorld_g_pCurrentWorld != NULL && jkPlayer_bEnableTexturePrecache) && jkgm_fastpath_disable && vbuf && texture) {
         std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
-        //printf("Init %s %x %x\n", material->mat_fpath, texture->texture_id, std3D_loadedTexturesAmt);
         return;
     }
 
@@ -614,8 +631,6 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
     std::string full_fpath_str = std::string(material->mat_full_fpath);
     std::string cache_key = full_fpath_str + std::to_string(cel);
 
-    //printf("%s %s %s\n", full_fpath_str.c_str(), cache_key.c_str(), hash.c_str());
-
     // Original texture identity takes precedence over the optional path/cel key.
     texture->cache_entry = jkgm_find_cache_entry(
         jkgm_cache, cache_key, jkgm_cache_hash, hash);
@@ -623,27 +638,18 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
 
     // Also preload non-PNG textures
     if (texture->skip_jkgm) {
-        if (!jkGuiBuildMulti_bRendering && jkPlayer_bEnableTexturePrecache) {
-            // Causes some texture confusion when returning from jkGuiBuildMulti?
-            //printf("PreInit %s %x %x %p%x \n", material->mat_fpath, texture->texture_id, texture->texture_loaded, vbuf, std3D_loadedTexturesAmt);
+        if (sithWorld_g_pCurrentWorld != NULL && jkPlayer_bEnableTexturePrecache) {
             std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
-            //printf("Init %s %x %x\n", material->mat_fpath, texture->texture_id, std3D_loadedTexturesAmt);
         }
         return;
     }
 
     rdTexture *pRdTexture = &material->textures[cel];
-    //pRdTexture->has_jkgm_override = 1;
 
-    //printf("Caching %s mipmap_level=%d, cel=%d\n", material->mat_full_fpath, mipmap_level, cel);
-
-    if (!jkGuiBuildMulti_bRendering && jkPlayer_bEnableTexturePrecache) {
-        //printf("PreInit %s %x %x %p %x\n", material->mat_fpath, texture->texture_id, texture->texture_loaded, vbuf, std3D_loadedTexturesAmt);
+    if (sithWorld_g_pCurrentWorld != NULL && jkPlayer_bEnableTexturePrecache) {
         if (!jkgm_std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0, material, pRdTexture, cel)) {
-            //printf("PreInit2 %s %x %x %p %x\n", material->mat_fpath, texture->texture_id, texture->texture_loaded, vbuf, std3D_loadedTexturesAmt);
             std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
         }
-        //printf("Init %s %x %x\n", material->mat_fpath, texture->texture_id, std3D_loadedTexturesAmt);
     }
 }
 

@@ -35,33 +35,84 @@ static int rdCache_totalNormalNGons = 0;
 static int rdCache_totalSolidNGons = 0;
 #endif // RDCACHE_RENDER_NGONS
 
+// Added: track promoted offscreen sub-canvas passes and balanced std3D scene brackets
+static int rdCache_bPromotedOffscreen = 0;
+static int rdCache_bSceneStarted = 0;
+
 int rdCache_Startup()
 {
+    rdCache_bPromotedOffscreen = 0;
+    rdCache_bSceneStarted = 0;
     return 1;
 }
 
 void rdCache_AdvanceFrame()
 {
+    rdCanvas* pCanvas = rdCamera_g_pCurCamera ? rdCamera_g_pCurCamera->pCanvas : NULL;
+    rdCache_bPromotedOffscreen = 0;
+    rdCache_bSceneStarted = 0;
+
 #if defined(SDL2_RENDER)
-    rdroid_curAcceleration = 1;
+    // Added: promote full-screen gameplay directly; for rdOpen(0) sub-canvases (e.g. character preview),
+    // promote to offscreen 3D only when hardware acceleration is active and the backend supports FBO sub-targets.
+    if (jkGame_isDDraw)
+    {
+        rdroid_curAcceleration = 1;
+    }
+    else if (rdroid_curAcceleration <= 0
+#ifdef RDRASTER_SOFTWARE_RENDERER
+             && !rdroid_bSoftwareRenderer
+#endif
+             && !Main_bDroidWorks
+             && std3D_HasOffscreenCanvas()
+             && pCanvas
+             && pCanvas->pVBuffer
+             && pCanvas->pVBuffer != &Video_menuBuffer
+             && pCanvas->d3d_vbuf != NULL)
+    {
+        rdroid_curAcceleration = 1;
+        rdCache_bPromotedOffscreen = 1;
+        std3D_SetOffscreenCanvas(pCanvas);
+    }
 #endif
 
 #if defined(TARGET_RETRO_HOMEBREW)
     rdCache_dword_865258 = 16;
+    if (jkGame_isDDraw)
+        rdroid_curAcceleration = 1;
 #endif
 
-#if !defined(SDL2_RENDER) && !defined(TARGET_RETRO_HOMEBREW)
     if ( rdroid_curAcceleration > 0 )
-#endif
+    {
         std3D_StartScene();
+        rdCache_bSceneStarted = 1;
+    }
+    else if (pCanvas && pCanvas->pVBuffer)
+    {
+#ifdef NO_JK_MMAP
+        pCanvas->pVBuffer->usageFlags &= ~STDVBUFFER_USAGE_OFFSCREEN_3D;
+#endif
+#ifdef RDRASTER_SW_ZBUFFER
+        if (pCanvas->d3d_vbuf != NULL)
+            rdZRaster_BeginFrame(pCanvas->pVBuffer);
+#endif
+    }
 }
 
 void rdCache_FinishFrame()
 {
-#if !defined(SDL2_RENDER) && !defined(TARGET_RETRO_HOMEBREW)
-    if ( rdroid_curAcceleration > 0 )
-#endif
+    if ( rdCache_bSceneStarted )
+    {
         std3D_EndScene();
+        rdCache_bSceneStarted = 0;
+    }
+
+    if ( rdCache_bPromotedOffscreen )
+    {
+        std3D_SetOffscreenCanvas(NULL);
+        rdroid_curAcceleration = 0;
+        rdCache_bPromotedOffscreen = 0;
+    }
 }
 
 void rdCache_Reset()
@@ -138,10 +189,9 @@ void rdCache_Flush()
     }
 #ifdef RDRASTER_SOFTWARE_RENDERER
     // Software (CPU) rasterizer path (rdZRaster, or rdActive/rdAFRaster when SW_ZBUFFER is off).
-    // Taken only when the runtime r_softwareRenderer cvar is on (which is also what puts the renderer
-    // in the non-accelerated mode via the jkGame_Update bracket) — the cvar makes it authoritative so
-    // an incidental acceleration<=0 elsewhere never runs the half-set-up SW path.
-    if ( rdroid_curAcceleration <= 0 && rdroid_bSoftwareRenderer )
+    // Taken when acceleration is off for the active pass (either via r_softwareRenderer in gameplay,
+    // DroidWorks software 3D views, or rdOpen(0) sub-canvases on backends without FBO offscreen targets).
+    if ( rdroid_curAcceleration <= 0 && (rdroid_bSoftwareRenderer || !jkGame_isDDraw || Main_bDroidWorks) )
     {
 #ifdef RDRASTER_SW_ZBUFFER
         // Perspective-correct, z-buffered per-face path (rdZRaster): draw each cached face

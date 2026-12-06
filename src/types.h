@@ -1185,7 +1185,21 @@ typedef struct tVBuffer
 #ifndef OPTIMIZE_AWAY_UNUSED_FIELDS
     uint8_t desc[0x6c];
 #endif
+#ifdef NO_JK_MMAP
+    // Added: dirty-rect tracking and optional GPU surface backing
+    rdRect dirtyRect;
+    uint32_t dirtyGen;
+    uint32_t gpuSyncedGen;
+    uintptr_t gpuHandle;
+    uint32_t gpuWidth;
+    uint32_t gpuHeight;
+    uint32_t usageFlags;
+    uint32_t bDirty;
+#endif
 } tVBuffer;
+
+// Added: tVBuffer GPU/offscreen usage flags
+#define STDVBUFFER_USAGE_OFFSCREEN_3D (1u << 0)
 
 typedef struct rdColor24
 {
