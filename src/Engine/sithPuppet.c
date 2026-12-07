@@ -18,6 +18,10 @@
 
 #include <math.h>
 
+// Added: how long the standing turn check averages the yaw rate before it picks stand or turn.
+// It ran every 4th frame, which is 67 ms apart at 60 fps.
+#define SITHPUPPET_TURN_SAMPLE_SECS (0.04)
+
 // Added: Turbo Mode doubles AI firing animation speed.
 extern int jkDev_bTurbo;
 
@@ -530,6 +534,31 @@ flex_t sithPuppet_UpdateThingMove(SithThing *pThing)
         else
         {
             thinga = pThing->physicsParams.angularVelocity.y * 0.0002;
+#ifdef QOL_IMPROVEMENTS
+            // Added: this chose stand or turn from one frame's yaw rate, every 4th frame. Mouse turning
+            // sets the yaw rate one frame at a time, so above the mouse's report rate many frames read 0
+            // and the turn animation kept restarting. JK.EXE hides that up to about 200 fps by averaging
+            // each mouse read with the last one (stdControl_ReadMouse), which the SDL layer does not do.
+            // With fixed-step physics the 4th-frame count could also land only on frames that run no
+            // step, so the choice was never made. Choose from the average yaw rate over a fixed time.
+            pThing->puppet->turnYawAccum += thinga * sithTime_g_frameTimeFlex;
+            pThing->puppet->turnTimeAccum += sithTime_g_frameTimeFlex;
+            if ( pThing->puppet->turnTimeAccum < SITHPUPPET_TURN_SAMPLE_SECS )
+                return thinga;
+            flex_t turnAvg = pThing->puppet->turnYawAccum / pThing->puppet->turnTimeAccum;
+            pThing->puppet->turnYawAccum = 0.0;
+            pThing->puppet->turnTimeAccum = 0.0;
+            if ( turnAvg >= -0.01 )
+            {
+                anim = SITH_ANIM_TURNRIGHT;
+                if ( turnAvg <= 0.01 )
+                    anim = SITH_ANIM_STAND;
+            }
+            else
+            {
+                anim = SITH_ANIM_TURNLEFT;
+            }
+#else
             if ( (((jkPlayer_currentTickIdx & 0xFF) + (pThing->idx & 0xFF)) & 3) != 0 )
                 return thinga;
             if ( thinga >= -0.01 )
@@ -542,6 +571,7 @@ flex_t sithPuppet_UpdateThingMove(SithThing *pThing)
             {
                 anim = SITH_ANIM_TURNLEFT;
             }
+#endif
         }
     }
     else if ( v3 )
@@ -586,6 +616,14 @@ flex_t sithPuppet_UpdateThingMove(SithThing *pThing)
     }
 LABEL_51:
     v18 = pThing->puppet;
+#ifdef QOL_IMPROVEMENTS
+    // Added: a part-filled turn window is stale once the thing walks, falls or crouches
+    if ( anim != SITH_ANIM_STAND && anim != SITH_ANIM_TURNLEFT && anim != SITH_ANIM_TURNRIGHT )
+    {
+        v18->turnYawAccum = 0.0;
+        v18->turnTimeAccum = 0.0;
+    }
+#endif
     v18->currentAnimation = anim;
 
     v19 = &v11->modes[v18->majorMode].keyframe[anim];
