@@ -109,6 +109,10 @@ void std3D_RemoveTextureFromCacheList(rdDDrawSurface *pCacheTexture); // TODO: m
 void std3D_AddTextureToCacheList(rdDDrawSurface *pTexture); // TODO: mark the address for this
 int std3D_PurgeTextureCache(size_t size);
 void std3D_PurgeEntireTextureCache();
+// Added: Retrieve the colormap appropriate for the current scene.
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
+rdColormap* std3D_GetSceneColormap(void);
+#endif
 int std3D_ClearZBuffer();
 int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha);
 void std3D_DrawMenu();

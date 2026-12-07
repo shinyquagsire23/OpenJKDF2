@@ -320,7 +320,6 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
     uint8_t* image_8bpp = (uint8_t*)stdDisplay_VBufferGetPixels(vbuf);
     uint16_t* image_16bpp = (uint16_t*)image_8bpp;
     if (!image_8bpp) return "AAAAAAAAAA";
-    uint8_t* pal = (uint8_t*)vbuf->palette;
     
     uint32_t width, height;
     width = vbuf->format.width;
@@ -333,18 +332,15 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
 
     if (!vbuf->format.format.is16bit)
     {
-        // Added: read palette directly from active world/UI colormap so JKGM hashes match even before std3D_StartScene syncs worldpal_data
-        const uint8_t* pal_bytes = NULL;
-        if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->colormaps)
-            pal_bytes = (const uint8_t*)sithWorld_g_pCurrentWorld->colormaps->colors;
-        else if (rdColormap_pCurMap)
-            pal_bytes = (const uint8_t*)rdColormap_pCurMap->colors;
-        else if (worldpal_data)
-            pal_bytes = (const uint8_t*)worldpal_data;
-        else if (pal)
-            pal_bytes = pal;
-        if (!pal_bytes)
+        // Added: Use the appropriate scene colormap directly,
+        // without falling back to an uninitialized or stale palette.
+        rdColormap* colormap = std3D_GetSceneColormap();
+
+        if (!colormap)
             return "AAAAAAAAAA";
+
+        const uint8_t* pal_bytes =
+            (const uint8_t*)colormap->colors;
 
         for (int i = 0; i < width*height; i++)
         {
@@ -389,6 +385,15 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
     if (!vbuf || !texture || jkgm_fastpath_disable) return;
 
     jkgm_populate_cache();
+
+    // Added: Defer indexed texture signature resolution until
+    // the appropriate scene colormap is available.
+    if (!vbuf->format.format.is16bit)
+    {
+        texture->cache_entry = NULL;
+        texture->skip_jkgm = 0;
+        return;
+    }
 
     std::string hash = jkgm_get_tex_hash(vbuf, texture, material, is_alpha_tex);
 
@@ -450,7 +455,47 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         return 0;
     }
 
-    if (!jkPlayer_bEnableJkgm || jkgm_fastpath_disable || texture->skip_jkgm) {
+    if (!jkPlayer_bEnableJkgm || jkgm_fastpath_disable) {
+        return 0;
+    }
+
+    // Added: Resolve indexed texture replacements at upload time,
+    // using the appropriate scene colormap when available.
+    if (vbuf && !vbuf->format.format.is16bit)
+    {
+        jkgm_populate_cache();
+
+        if (jkgm_fastpath_disable)
+            return 0;
+
+        std::string cache_key =
+            std::string(material->mat_full_fpath) +
+            std::to_string(cel);
+
+        if (std3D_GetSceneColormap())
+        {
+            std::string hash = jkgm_get_tex_hash(
+                vbuf, texture, material, is_alpha_tex);
+
+            texture->cache_entry = jkgm_find_cache_entry(
+                jkgm_cache, cache_key, jkgm_cache_hash, hash);
+        }
+        else
+        {
+            // Fall back to path/cel matching when the scene
+            // colormap is unavailable.
+            auto path_it = jkgm_cache.find(cache_key);
+
+            texture->cache_entry =
+                path_it != jkgm_cache.end()
+                ? &path_it->second
+                : NULL;
+        }
+
+        texture->skip_jkgm = texture->cache_entry == NULL;
+    }
+
+    if (texture->skip_jkgm) {
         return 0;
     }
 

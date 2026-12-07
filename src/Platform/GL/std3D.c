@@ -1066,6 +1066,18 @@ void std3D_FreeResources()
     has_initted = false;
 }
 
+// Added: Select the colormap appropriate for the current rendering context.
+rdColormap* std3D_GetSceneColormap(void)
+{
+    if (std3D_pOffscreenCanvas && rdColormap_pCurMap)
+        return rdColormap_pCurMap;
+
+    if (sithWorld_g_pCurrentWorld)
+        return sithWorld_g_pCurrentWorld->colormaps;
+
+    return NULL;
+}
+
 int std3D_StartScene()
 {
     if (Main_bHeadless) return 1;
@@ -1156,35 +1168,28 @@ int std3D_StartScene()
     glClearColor(0.0, 0.0, 0.0, std3D_pOffscreenCanvas ? 0.0 : 1.0);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     
-    if (std3D_pOffscreenCanvas && rdColormap_pCurMap && loaded_colormap != rdColormap_pCurMap)
+    // Added: Select the scene colormap before checking whether
+    // it needs uploading, preserving offscreen rendering priority.
+    rdColormap* colormap = std3D_GetSceneColormap();
+
+    if (colormap && loaded_colormap != colormap)
     {
         glBindTexture(GL_TEXTURE_2D, worldpal_texture);
-        memcpy(worldpal_data, rdColormap_pCurMap->colors, 0x300);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
-    
-        if (rdColormap_pCurMap->lightlevel)
+        memcpy(worldpal_data, colormap->colors, 0x300);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
+            256, 1, GL_RGB, GL_UNSIGNED_BYTE,
+            worldpal_data);
+
+        if (colormap->lightlevel)
         {
             glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
-            memcpy(worldpal_lights_data, rdColormap_pCurMap->lightlevel, 0x4000);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
+            memcpy(worldpal_lights_data, colormap->lightlevel, 0x4000);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0,
+                256, 0x40, GL_RED, GL_UNSIGNED_BYTE,
+                worldpal_lights_data);
         }
 
-        loaded_colormap = rdColormap_pCurMap;
-    }
-    else if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->colormaps && loaded_colormap != sithWorld_g_pCurrentWorld->colormaps)
-    {
-        glBindTexture(GL_TEXTURE_2D, worldpal_texture);
-        memcpy(worldpal_data, sithWorld_g_pCurrentWorld->colormaps->colors, 0x300);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
-    
-        if (sithWorld_g_pCurrentWorld->colormaps->lightlevel)
-        {
-            glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
-            memcpy(worldpal_lights_data, sithWorld_g_pCurrentWorld->colormaps->lightlevel, 0x4000);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
-        }
-
-        loaded_colormap = sithWorld_g_pCurrentWorld->colormaps;
+        loaded_colormap = colormap;
     }
 
     if (memcmp(displaypal_data, stdDisplay_masterPalette, 0x300))
