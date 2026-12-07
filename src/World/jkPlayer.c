@@ -28,6 +28,7 @@
 #include "World/sithWeapon.h"
 #include "World/sithWorld.h"
 #include "World/sithArchLighting.h"
+#include "World/sithLeiaLighting.h"
 #include "World/sithSector.h"
 #include "Primitives/rdMatrix.h"
 #include "Devices/sithControl.h"
@@ -66,6 +67,8 @@ flex_t jkPlayer_gamma = 1.0;
 int jkPlayer_bEnableJkgm = 1;
 int jkPlayer_bEnableTexturePrecache = 1;
 int jkPlayer_bEnableArchLighting = 1;
+int jkPlayer_bEnableLeiaLighting = 1;
+int jkPlayer_bLeiaInferColor = 1;
 int jkPlayer_bNearestMenuHud = 1;
 int jkPlayer_bNearestCutscenes = 1;
 int jkPlayer_bNearestGameplay = 1;
@@ -196,6 +199,8 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterBool("r_bEnableJkgm",              1,                          &jkPlayer_bEnableJkgm,              CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_bEnableTexturePrecache",   1,                          &jkPlayer_bEnableTexturePrecache,   CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_bEnableArchLighting",      1,                          &jkPlayer_bEnableArchLighting,      CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_leiaThingLighting",        1,                          &jkPlayer_bEnableLeiaLighting,      CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_leiaInferColor",           1,                          &jkPlayer_bLeiaInferColor,          CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_bNearestMenuHud",          1,                          &jkPlayer_bNearestMenuHud,          CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_bNearestCutscenes",        1,                          &jkPlayer_bNearestCutscenes,        CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_bNearestGameplay",         1,                          &jkPlayer_bNearestGameplay,         CVARFLAG_LOCAL);
@@ -252,6 +257,8 @@ void jkPlayer_ResetVars()
     jkPlayer_bEnableJkgm = 1;
     jkPlayer_bEnableTexturePrecache = 1;
     jkPlayer_bEnableArchLighting = 1;
+    jkPlayer_bEnableLeiaLighting = 1;
+    jkPlayer_bLeiaInferColor = 1;
     jkPlayer_bNearestMenuHud = 1;
     jkPlayer_bNearestCutscenes = 1;
     jkPlayer_bNearestGameplay = 1;
@@ -1049,10 +1056,21 @@ void jkPlayer_DrawPov()
 #endif
 
         flex_t ambLight = stdMath_Clamp(sithCamera_g_pCurCamera->sector->extraLight + sithCamera_g_pCurCamera->sector->ambientLight, 0.0, 1.0);
-#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
-        // Added: apply baked 3DO floor lighting to the POV weapon to match the player
-        ambLight = sithArchLighting_ThingAmbient(playerThings[playerThingIdx].actorThing, ambLight);
+#ifdef SITHRENDER_LEIA_LIGHTING
+        int bUseLeiaPov = sithLeiaLighting_HasSectorLights(sithCamera_g_pCurCamera->sector);
+        if (bUseLeiaPov)
+        {
+            // Added: LEIA point lights reconstruct static environment lighting; keep only extraLight floor
+            ambLight = stdMath_Clamp(sithCamera_g_pCurCamera->sector->extraLight, 0.0, 1.0);
+        }
+        else
 #endif
+        {
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
+            // Added: apply baked 3DO floor lighting to the POV weapon to match the player
+            ambLight = sithArchLighting_ThingAmbient(playerThings[playerThingIdx].actorThing, ambLight);
+#endif
+        }
 
         rdCamera_SetAmbientLight(&sithCamera_g_pCurCamera->rdCamera, ambLight);
         rdColormap_SetCurrent(sithCamera_g_pCurCamera->sector->colormap);
@@ -1089,6 +1107,13 @@ void jkPlayer_DrawPov()
         }
 #endif
         
+#ifdef SITHRENDER_LEIA_LIGHTING
+        if (bUseLeiaPov)
+        {
+            playerThings[playerThingIdx].povModel.curLightMode = RD_LIGHTMODE_GOURAUD;
+            sithLeiaLighting_BeginDraw(sithCamera_g_pCurCamera->sector, &sithCamera_g_pCurCamera->lookPos, 1);
+        }
+#endif
         //printf("pov in\n");
         //jkPlayer_checkPov = 1;
         rdThing_Draw(&playerThings[playerThingIdx].povModel, &orient);
@@ -1098,6 +1123,12 @@ void jkPlayer_DrawPov()
         // DSi doesn't really have Z buffer stuff so just batch everything
 #ifndef TARGET_TWL
         rdCache_Flush();
+#endif
+#ifdef SITHRENDER_LEIA_LIGHTING
+        if (bUseLeiaPov)
+        {
+            sithLeiaLighting_EndDraw();
+        }
 #endif
 
         // Added: we want the polyline to render in draw order so the spheres don't clip, 

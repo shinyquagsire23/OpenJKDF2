@@ -26,6 +26,10 @@
 #include "Engine/rdColormap.h"
 #include "Primitives/rdPrimit3.h"
 #include "Primitives/rdDebug.h"
+#ifdef SITHRENDER_LEIA_LIGHTING
+#include "World/sithLeiaLighting.h"
+static flex_t rdModel3_leiaMeshDiffuse = (flex_t)0.0;
+#endif
 #ifdef RDMODEL3_PRELOAD_MATERIALS
 #include "Engine/rdMaterial.h"
 #include "Platform/std3D.h"
@@ -1458,7 +1462,11 @@ void rdModel3_DrawHNode(rdHierarchyNode *pNode)
     if ( pNode->meshIdx != -1 ) {
 
         // MOTS added:
-        if (pNode->flags & 2) {
+        if ((pNode->flags & 2)
+#ifdef SITHRENDER_LEIA_LIGHTING
+            && !sithLeiaLighting_IsDrawActive()
+#endif
+        ) {
             rdHierarchyNode* pParent = pNode->parent;
             while (pParent && pParent->flags & 2) {  // Added: nullptr check
                 pParent = pParent->parent;
@@ -1564,6 +1572,11 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
     vertexSrc.intensities = 0;
     vertexDst.aVertices = aFaceVerts;
 
+#ifdef SITHRENDER_LEIA_LIGHTING
+    sithLeiaMeshRestore leiaRestore = {0};
+    rdModel3_leiaMeshDiffuse = (flex_t)0.0;
+#endif
+
     if (rdModel3_lightingMode == RD_LIGHTMODE_FULLYLIT)
     {
     }
@@ -1572,6 +1585,10 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
     }
     else if (rdModel3_lightingMode == RD_LIGHTMODE_DIFFUSE)
     {
+#ifdef SITHRENDER_LEIA_LIGHTING
+        if (sithLeiaLighting_IsDrawActive())
+            rdModel3_leiaMeshDiffuse = sithLeiaLighting_EvalActiveMeshDiffuse(orient);
+#endif
         rdModel3_numMeshLights = 0;
         pGeoLight = apGeoLights;
         for (int i = 0; i < rdModel3_numGeoLights; i++)
@@ -1642,11 +1659,19 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
             rdModel3_numMeshLights,
             pCurMesh->vertexNormals,
             pCurMesh->aVertices,
-            // Added: omit scalar base in RGB mode so static RGB isn't contaminated
-            rdGetVertexColorMode() == 1 ? NULL : pCurMesh->vertices_i,
+            // Added: omit scalar base in RGB or LEIA mode so static intensities aren't double-counted
+            (rdGetVertexColorMode() == 1
+#ifdef SITHRENDER_LEIA_LIGHTING
+             || sithLeiaLighting_IsDrawActive()
+#endif
+            ) ? NULL : pCurMesh->vertices_i,
             pCurMesh->vertices_unk,
             pCurMesh->numVertices,
             rdCamera_g_pCurCamera->attenuationMin);
+#ifdef SITHRENDER_LEIA_LIGHTING
+        if (sithLeiaLighting_IsDrawActive())
+            sithLeiaLighting_BindMesh(pCurMesh, orient, &matInv, &leiaRestore);
+#endif
     }
     else if (rdModel3_lightingMode == RD_LIGHTMODE_6_UNK) // MOTS added
     {
@@ -1690,6 +1715,9 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
         rdModel3_DrawFace(face, flags);
         ++face;
     }
+#ifdef SITHRENDER_LEIA_LIGHTING
+    sithLeiaLighting_UnbindMesh(pCurMesh, &leiaRestore);
+#endif
 }
 
 // MOTS altered (RGB aLights)
@@ -1792,6 +1820,10 @@ int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
                       pCurMesh->aVertices,
                       rdCamera_g_pCurCamera->attenuationMin);
         }
+#ifdef SITHRENDER_LEIA_LIGHTING
+        if (rdModel3_leiaMeshDiffuse > (flex_t)0.0)
+            procEntry->light_level_static = rdMath_clampf(procEntry->light_level_static + rdModel3_leiaMeshDiffuse, (flex_t)0.0, (flex_t)1.0);
+#endif
     }
     rdCamera_g_pCurCamera->pfProjectList(vertexDst.verticesOrig, vertexDst.aVertices, vertexDst.numVertices);
     if ( rdroid_g_curRenderOptions & 2 )

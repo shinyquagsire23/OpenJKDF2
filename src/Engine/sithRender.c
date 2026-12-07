@@ -28,6 +28,7 @@
 #include "World/sithSector.h"
 #include "World/sithWorld.h"
 #include "World/sithArchLighting.h"
+#include "World/sithLeiaLighting.h"
 #include "World/sithExplosion.h"
 #include "Main/Main.h"
 #include "Dw/dwLaser.h"
@@ -257,12 +258,18 @@ void sithRender_Close()
 #ifdef JKM_LIGHTING
     sithRender_FreeArchLightingBuffers(); // Added: release overflow ARCH lighting buffers
 #endif
+#ifdef SITHRENDER_LEIA_LIGHTING
+    sithLeiaLighting_Free(NULL);
+#endif
 }
 
 void sithRender_Shutdown()
 {
 #ifdef JKM_LIGHTING
     sithRender_FreeArchLightingBuffers(); // Added: release overflow ARCH lighting buffers
+#endif
+#ifdef SITHRENDER_LEIA_LIGHTING
+    sithLeiaLighting_Free(NULL);
 #endif
 }
 
@@ -2695,6 +2702,10 @@ void sithRender_RenderThings()
 
     // MoTS added
     SithThing* lastDrawn = NULL;
+#ifdef SITHRENDER_LEIA_LIGHTING
+    SithSector* lastDrawnSector = NULL;
+    flex_t lastDrawnAmbient = (flex_t)0.0;
+#endif
     if (sithRender_008d1668) {
         rdSetCullFlags(0);
     }
@@ -2706,6 +2717,9 @@ void sithRender_RenderThings()
     for ( i = 0; i < sithRender_numThingSectors; i++ )
     {
         v1 = sithRender_aThingSectors[i];
+#ifdef SITHRENDER_LEIA_LIGHTING
+        int bHasSectorLeia = !sithRender_lightingIRMode && sithLeiaLighting_HasSectorLights(v1);
+#endif
         if ( sithRender_lightingIRMode )
         {
             a2 = sithRender_f_831990;
@@ -2741,12 +2755,25 @@ void sithRender_RenderThings()
                 {
                     // Allow aThings to peek their light around corners w/o screwing with frustums
 #ifdef QOL_IMPROVEMENTS
-                    // Added: sample baked 3DO floor lighting for non-architecture things when brighter than sector ambient
+                    // Added: sample baked 3DO floor lighting or unbaked LEIA static point lights for non-architecture things
                     flex_t thingAmbient = a2;
-#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
-                    if (!sithRender_lightingIRMode)
-                        thingAmbient = sithArchLighting_ThingAmbient(thingIter, a2);
+#ifdef SITHRENDER_LEIA_LIGHTING
+                    if (bHasSectorLeia)
+                    {
+                        flex_t baseExtra = stdMath_Clamp(v1->extraLight + sithRender_008d4098, 0.0, 1.0);
+                        if (thingIter->renderData.type == RD_THING_MODEL3)
+                            thingAmbient = baseExtra;
+                        else
+                            thingAmbient = stdMath_Clamp(baseExtra + sithLeiaLighting_EvalPointMono(v1, &thingIter->position), 0.0, 1.0);
+                    }
+                    else
 #endif
+                    {
+#ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
+                        if (!sithRender_lightingIRMode)
+                            thingAmbient = sithArchLighting_ThingAmbient(thingIter, a2);
+#endif
+                    }
                     if ( (thingIter->flags & SITH_TF_EMITLIGHT) != 0
                       && thingIter->light > 0.0
                       && thingAmbient <= stdMath_Clamp(thingIter->light, 0.0, 1.0) )
@@ -2912,7 +2939,12 @@ void sithRender_RenderThings()
 #endif
 
                     lightMode = thingIter->renderData.desiredLightMode;
+#ifdef SITHRENDER_LEIA_LIGHTING
+                    flex_t fullLitCheck = (bHasSectorLeia && thingIter->renderData.type == RD_THING_MODEL3) ? thingAmbient : a2;
+                    if ( fullLitCheck >= 1.0 )
+#else
                     if ( a2 >= 1.0 )
+#endif
                     {
                         if ( v16 )
                         {
@@ -2937,11 +2969,24 @@ void sithRender_RenderThings()
                     thingIter->renderData.curLightMode = lightMode;
                     if (thingIter->flags & SITH_TF_80000000) {
                         lastDrawn = thingIter;
+#ifdef SITHRENDER_LEIA_LIGHTING
+                        lastDrawnSector = v1;
+                        lastDrawnAmbient = thingAmbient;
+#endif
                         continue;
                     }
 
+#ifdef SITHRENDER_LEIA_LIGHTING
+                    int bBindLeiaThing = (bHasSectorLeia && thingIter->renderData.type == RD_THING_MODEL3);
+                    if (bBindLeiaThing)
+                        sithLeiaLighting_BeginDraw(v1, &thingIter->position, yval < (flex_d_t)1.8 ? 1 : 0);
+#endif
                     if (sithRender_RenderThing(thingIter) ) // MOTS added: flag check
                         ++sithRender_nongeoThingsDrawn;
+#ifdef SITHRENDER_LEIA_LIGHTING
+                    if (bBindLeiaThing)
+                        sithLeiaLighting_EndDraw();
+#endif
                 }
             }
         }
@@ -2955,9 +3000,23 @@ void sithRender_RenderThings()
     // MoTS added
     if (lastDrawn) 
     {
+#ifdef SITHRENDER_LEIA_LIGHTING
+        int bBindLastLeia = (lastDrawnSector && !sithRender_lightingIRMode &&
+                             sithLeiaLighting_HasSectorLights(lastDrawnSector) &&
+                             lastDrawn->renderData.type == RD_THING_MODEL3);
+        if (bBindLastLeia)
+        {
+            rdCamera_SetAmbientLight(rdCamera_g_pCurCamera, lastDrawnAmbient);
+            sithLeiaLighting_BeginDraw(lastDrawnSector, &lastDrawn->position, 1);
+        }
+#endif
         if (sithRender_RenderThing(lastDrawn)) {
             ++sithRender_nongeoThingsDrawn;
         }
+#ifdef SITHRENDER_LEIA_LIGHTING
+        if (bBindLastLeia)
+            sithLeiaLighting_EndDraw();
+#endif
     }
 
     // DSi doesn't really have Z buffer options, so just batch everything

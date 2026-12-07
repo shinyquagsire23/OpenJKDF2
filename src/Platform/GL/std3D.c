@@ -1186,21 +1186,6 @@ int std3D_StartScene()
 
         loaded_colormap = sithWorld_g_pCurrentWorld->colormaps;
     }
-    else if (rdColormap_pCurMap && loaded_colormap != rdColormap_pCurMap)
-    {
-        glBindTexture(GL_TEXTURE_2D, worldpal_texture);
-        memcpy(worldpal_data, rdColormap_pCurMap->colors, 0x300);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
-
-        if (rdColormap_pCurMap->lightlevel)
-        {
-            glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
-            memcpy(worldpal_lights_data, rdColormap_pCurMap->lightlevel, 0x4000);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
-        }
-
-        loaded_colormap = rdColormap_pCurMap;
-    }
 
     if (memcmp(displaypal_data, stdDisplay_masterPalette, 0x300))
     {

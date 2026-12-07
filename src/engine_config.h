@@ -442,6 +442,12 @@
 #define SITHRENDER_ARCH_LIGHT_SAMPLING
 #endif
 
+// Experimental: Real-time unbaked LEIA static point-light Gouraud + portal shadow
+// lighting for non-architecture Things and first-person PoV weapons.
+#if defined(JKM_LIGHTING) && !defined(TARGET_RETRO_HOMEBREW) && !defined(RENDER_GL11)
+#define SITHRENDER_LEIA_LIGHTING
+#endif
+
 // Preload 3DO model materials into the std3D GPU texture cache at load time (#539)
 // when full material residency is enabled (i.e. not using retro LRU streaming).
 #if defined(SDL2_RENDER) && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)

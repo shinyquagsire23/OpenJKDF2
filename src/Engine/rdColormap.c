@@ -260,10 +260,20 @@ void rdColormap_Free(rdColormap *colormap)
 
 void rdColormap_FreeEntry(rdColormap *colormap)
 {
+    if (!colormap)
+        return;
+
+    // Added: prevent dangling global colormap pointers across world unloads
+    if (rdColormap_pCurMap == colormap)
+        rdColormap_pCurMap = NULL;
+    if (rdColormap_pIdentityMap == colormap)
+        rdColormap_pIdentityMap = NULL;
+
     if (colormap->lightlevelAlloc)
     {
         RDROID_FREE(colormap->lightlevelAlloc);
         colormap->lightlevelAlloc = 0;
+        colormap->lightlevel = 0;
     }
     if (colormap->rgb16Alloc)
     {
@@ -276,6 +286,7 @@ void rdColormap_FreeEntry(rdColormap *colormap)
         {
             RDROID_FREE(colormap->transparencyAlloc);
             colormap->transparencyAlloc = 0;
+            colormap->transparency = 0;
         }
         if (colormap->dword34C)
         {

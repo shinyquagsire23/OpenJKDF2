@@ -23,6 +23,7 @@
 #include "Engine/sithParticle.h"
 #include "World/sithSurface.h"
 #include "World/sithArchLighting.h"
+#include "World/sithLeiaLighting.h"
 #include "Engine/sithPhysics.h"
 #include "Cog/sithCog.h"
 #include "General/util.h"
@@ -349,6 +350,9 @@ int sithWorld_LoadPostProcess(SithWorld *pWorld)
             }
             if ( !sithWorld_ValidateWorld(pWorld) )
                 return 0;
+#ifdef SITHRENDER_LEIA_LIGHTING
+            sithLeiaLighting_Load(pWorld); // Added: load optional unbaked LEIA static lights sidecar
+#endif
         }
         pWorld->level_type_maybe |= 2;
     }
@@ -449,6 +453,9 @@ void sithWorld_FreeEntry(SithWorld *pWorld)
     if (pWorld->aArchlights) {
         sithArchLighting_Free(pWorld);
     }
+#endif
+#ifdef SITHRENDER_LEIA_LIGHTING
+    sithLeiaLighting_Free(pWorld); // Added
 #endif
 
     // Added: Fix UAF from previous world's viewmodel anims
