@@ -1191,12 +1191,8 @@ int sithDSSThing_ProcessFullDescription(SithMessage *pMsg)
 
     if ( thing->flags & SITH_TF_CAPTURED )
     {
-        // Fixed: preserve 0x8000 static-world COG indices instead of sign-extending
-        // them negative (which wiped pCog to NULL on late join / full sync).
-        int16_t cogIdx = NETMSG_POPS16();
-        int16_t capCogIdx = NETMSG_POPS16();
-        thing->pCog = (cogIdx == -1) ? NULL : sithCog_GetCogByIndex((uint16_t)cogIdx);
-        thing->pCaptureCog = (capCogIdx == -1) ? NULL : sithCog_GetCogByIndex((uint16_t)capCogIdx);
+        thing->pCog = sithCog_GetCogByIndex(NETMSG_POPS16());
+        thing->pCaptureCog = sithCog_GetCogByIndex(NETMSG_POPS16());
     }
 
     // MOTS added
@@ -1646,8 +1642,7 @@ int sithDSSThing_ProcessCreateThing(SithMessage *pMsg)
     NETMSG_IN_START(pMsg);
 
     SithThing* pCreated = NULL;
-    // Fixed: read template index unsigned so 0x8000 static-world templates work.
-    SithThing* pThing = sithTemplate_GetTemplateByIndex(NETMSG_POPU16());
+    SithThing* pThing = sithTemplate_GetTemplateByIndex(NETMSG_POPS16());
     if ( pThing )
     {
         int bRespawns = (pThing->type == SITH_THING_ITEM) && ((pThing->itemParams.flags & SITH_ITEM_RESPAWN_MP) != 0);
@@ -1790,7 +1785,7 @@ int sithDSSThing_ProcessMOTSNew1(SithMessage *msg)
 
     NETMSG_IN_START(msg);
 
-    psVar1 = sithTemplate_GetTemplateByIndex(NETMSG_POPU16());
+    psVar1 = sithTemplate_GetTemplateByIndex(NETMSG_POPS16());
     if (psVar1 == NULL) 
     {
         return 0;
