@@ -7,6 +7,7 @@
 #include "Win95/Video.h"
 #include "World/sithWorld.h"
 #include "Engine/rdColormap.h"
+#include "Engine/rdMaterial.h" // Added: Full indexed texture precaching.
 #include "Engine/rdroid.h"
 #include "Main/jkGame.h"
 #include "Gui/jkGUIRend.h"
@@ -1077,6 +1078,142 @@ rdColormap* std3D_GetSceneColormap(void)
 
     return NULL;
 }
+
+// Added: Full indexed texture precaching after world initialization.
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
+    && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+
+static int std3D_PreloadWorldMaterials(
+    SithWorld* pWorld, size_t* uploaded)
+{
+    if (!pWorld || !pWorld->aMaterials)
+        return 1;
+
+    for (size_t i = 0; i < pWorld->numMaterials; i++)
+    {
+        rdMaterial* pMat = &pWorld->aMaterials[i];
+
+        uint32_t numTexinfo = pMat->num_texinfo;
+        if (numTexinfo > RDMATERIAL_MAX_TEXINFOS)
+            numTexinfo = RDMATERIAL_MAX_TEXINFOS;
+
+        for (uint32_t cel = 0; cel < numTexinfo; cel++)
+        {
+            rdTexinfo* pTexinfo = pMat->texinfos[cel];
+
+            if (!pTexinfo
+                || !(pTexinfo->header.texture_type & 8)
+                || !pTexinfo->texture_ptr)
+            {
+                continue;
+            }
+
+            rdTexture* pTex = pTexinfo->texture_ptr;
+
+            uint32_t numMips = pTex->num_mipmaps;
+            if (numMips > 4)
+                numMips = 4;
+
+            for (uint32_t mip = 0; mip < numMips; mip++)
+            {
+                tVBuffer* vbuf = pTex->texture_struct[mip];
+
+                // Only preload indexed textures.
+                if (!vbuf || vbuf->format.format.is16bit)
+                    continue;
+
+                // Preserve textures already cached during model loading.
+                if (pTex->alphaMats[mip].texture_loaded)
+                    continue;
+
+                // Stop safely at the existing cache capacity.
+                if (std3D_loadedTexturesAmt >= STD3D_MAX_TEXTURES)
+                    return 0;
+
+                // Use the normal material cache-loading path.
+                if (!rdMaterial_AddToTextureCache(
+                    pMat, pTex, (int)mip, 0, (int)cel)
+                    || !pTex->alphaMats[mip].texture_loaded)
+                {
+                    return 0;
+                }
+
+                (*uploaded)++;
+            }
+        }
+    }
+
+    return 1;
+}
+
+// Added: Precache indexed materials using the initialized scene colormap.
+void std3D_PreloadIndexedWorldTextures(void)
+{
+    if (Main_bHeadless
+        || !std3D_IsReady()
+        || !jkPlayer_bEnableJkgm
+        || !jkPlayer_bEnableTexturePrecache
+        || std3D_pOffscreenCanvas
+        || !sithWorld_g_pCurrentWorld
+        || !std3D_GetSceneColormap())
+    {
+        return;
+    }
+
+#ifdef RDRASTER_SOFTWARE_RENDERER
+    if (rdroid_bSoftwareRenderer)
+        return;
+#endif
+
+    // Added: Measure precaching time independently.
+    const uint64_t frequency = SDL_GetPerformanceFrequency();
+    const uint64_t start = SDL_GetPerformanceCounter();
+
+    size_t currentUploaded = 0;
+    size_t staticUploaded = 0;
+
+    int currentComplete = std3D_PreloadWorldMaterials(
+        sithWorld_g_pCurrentWorld, &currentUploaded);
+
+    int staticComplete = 0;
+
+    // Prioritize current-world materials over static-world materials.
+    if (currentComplete)
+    {
+        staticComplete = std3D_PreloadWorldMaterials(
+            sithWorld_g_pStaticWorld, &staticUploaded);
+    }
+
+    const double elapsed = frequency
+        ? (double)(SDL_GetPerformanceCounter() - start)
+        * 1000.0 / (double)frequency
+        : 0.0;
+
+    // Added: Count actual occupied surface-cache slots.
+    size_t occupied = 0;
+
+    for (size_t i = 0; i < std3D_loadedTexturesAmt; i++)
+    {
+        if (std3D_aLoadedSurfaces[i] != NULL)
+            occupied++;
+    }
+
+    jk_printf(
+        "JKGM PRECACHE: current=%u static=%u "
+        "total=%u cache=%u/%u cacheSpan=%u "
+        "time=%.3f ms complete=%d/%d\n",
+        (unsigned)currentUploaded,
+        (unsigned)staticUploaded,
+        (unsigned)(currentUploaded + staticUploaded),
+        (unsigned)occupied,
+        (unsigned)STD3D_MAX_TEXTURES,
+        (unsigned)std3D_loadedTexturesAmt,
+        elapsed,
+        currentComplete,
+        staticComplete);
+}
+
+#endif
 
 int std3D_StartScene()
 {

@@ -113,6 +113,12 @@ void std3D_PurgeEntireTextureCache();
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
 rdColormap* std3D_GetSceneColormap(void);
 #endif
+// Added: Full indexed texture precaching.
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
+    && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+void std3D_PreloadIndexedWorldTextures(void);
+#endif
+
 int std3D_ClearZBuffer();
 int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha);
 void std3D_DrawMenu();
