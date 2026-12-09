@@ -54,8 +54,8 @@ extern "C" {
 #include <png.h>
 
 extern void* worldpal_data;
-extern rdDDrawSurface* std3D_aLoadedSurfaces[1024];
-extern GLuint std3D_aLoadedTextures[1024];
+extern rdDDrawSurface* std3D_aLoadedSurfaces[STD3D_MAX_TEXTURES];  // Changed: Match the renderer's texture cache capacity.
+extern GLuint std3D_aLoadedTextures[STD3D_MAX_TEXTURES];  // Changed: Match the renderer's texture cache capacity.
 extern size_t std3D_loadedTexturesAmt;
 extern int jkPlayer_enableTextureFilter;
 extern int jkPlayer_bEnableJkgm;
@@ -422,6 +422,130 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
     }
 }
 
+// Added: Initialize a new JKGM GPU texture only when needed.
+static void jkgm_CreateGpuTexture(GLuint& texture_id)
+{
+    glGenTextures(1, &texture_id);
+    glBindTexture(GL_TEXTURE_2D, texture_id);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+    const GLint filter =
+        jkPlayer_enableTextureFilter ? GL_LINEAR : GL_NEAREST;
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+}
+
+// Added: Reference-counted JKGM GPU texture sharing.
+#if !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+
+struct jkgm_shared_gpu_texture_t
+{
+    GLuint texture_id;
+    size_t references;
+};
+
+static std::unordered_map<
+    std::string,
+    jkgm_shared_gpu_texture_t
+> jkgm_shared_gpu_textures;
+
+static std::unordered_map<
+    GLuint,
+    std::string
+> jkgm_shared_gpu_keys;
+
+// Added: Reuse an existing compatible GPU texture or upload a new one.
+static bool jkgm_AcquireGpuTexture(
+    GLuint& texture_id,
+    const char* kind,
+    const std::string& path,
+    int width,
+    int height,
+    int hasAlpha,
+    GLenum sourceFormat,
+    const void* data)
+{
+    const std::string key =
+        std::string(kind) + "|" +
+        std::to_string(width) + "|" +
+        std::to_string(height) + "|" +
+        std::to_string(hasAlpha != 0) + "|" +
+        std::to_string((unsigned)sourceFormat) + "|" +
+        path;
+
+    auto it = jkgm_shared_gpu_textures.find(key);
+
+    if (it != jkgm_shared_gpu_textures.end())
+    {
+        // Added: Reuse the existing GPU texture without creating
+        // or deleting a temporary OpenGL texture object.
+        texture_id = it->second.texture_id;
+        ++it->second.references;
+
+        glBindTexture(GL_TEXTURE_2D, texture_id);
+
+        return true;
+    }
+
+    // Added: Create GPU storage only on a shared cache miss.
+    jkgm_CreateGpuTexture(texture_id);
+
+    glTexImage2D(
+        GL_TEXTURE_2D,
+        0,
+        hasAlpha ? GL_RGBA8 : GL_RGB8,
+        width,
+        height,
+        0,
+        sourceFormat,
+        GL_UNSIGNED_BYTE,
+        data);
+
+    jkgm_shared_gpu_textures.emplace(
+        key,
+        jkgm_shared_gpu_texture_t{ texture_id, 1 });
+
+    jkgm_shared_gpu_keys.emplace(texture_id, key);
+
+    return false;
+}
+
+// Added: Delete a shared GPU texture only after its final reference.
+int jkgm_ReleaseGpuTexture(uint32_t texture_id)
+{
+    auto key_it = jkgm_shared_gpu_keys.find(texture_id);
+
+    if (key_it == jkgm_shared_gpu_keys.end())
+        return 0;
+
+    auto it = jkgm_shared_gpu_textures.find(key_it->second);
+
+    if (it == jkgm_shared_gpu_textures.end())
+        return 0;
+
+    --it->second.references;
+
+    if (it->second.references == 0)
+    {
+        GLuint id = it->second.texture_id;
+
+        glDeleteTextures(1, &id);
+
+        jkgm_shared_gpu_textures.erase(it);
+        jkgm_shared_gpu_keys.erase(key_it);
+    }
+
+    return 1;
+}
+
+#endif // !RDMATERIAL_LRU_LOAD_UNLOAD
+
 int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha, rdMaterial* material, rdTexture* pRdTexture, int cel)
 {
     if (Main_bHeadless) return 0;
@@ -559,24 +683,9 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         // multiple of 4, so GL's default 4-byte row alignment skewed or overran RGB
         // uploads.
         const JkgmScopedPixelUnpack pixel_unpack;
-        GLuint image_texture;
-        glGenTextures(1, &image_texture);
+        // Added: Defer GPU texture creation until after shared cache lookup.
+        GLuint image_texture = 0;
         glActiveTexture(GL_TEXTURE0);
-
-        glBindTexture(GL_TEXTURE_2D, image_texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-        if (jkPlayer_enableTextureFilter)
-        {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        }
-        else
-        {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        }
 
         texture->emissive_texture_id = 0;
         texture->displacement_texture_id = 0;
@@ -601,9 +710,33 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 //printf("Loaded %s %p\n", path, data);
                 //glTexStorage2D(GL_TEXTURE_2D, 1, entry->albedo_hasAlpha ? GL_RGBA8 : GL_RGB8, width, height);
                 //glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, entry->albedo_hasAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, data);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                glTexImage2D(GL_TEXTURE_2D, 0, entry->albedo_hasAlpha ? GL_RGBA8 : GL_RGB8, entry->albedo_width, entry->albedo_height, 0,  entry->albedo_hasAlpha ?  GL_BGRA : GL_BGR,     GL_UNSIGNED_BYTE, data);
+                // Added: Share compatible JKGM albedo GPU textures.
+                bool gpuReused = false;
+
+#if !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+                gpuReused = jkgm_AcquireGpuTexture(
+                    image_texture,
+                    "albedo",
+                    albedo_tex,
+                    entry->albedo_width,
+                    entry->albedo_height,
+                    entry->albedo_hasAlpha,
+                    entry->albedo_hasAlpha ? GL_BGRA : GL_BGR,
+                    data);
+#else
+                // Added: Initialize GPU texture for the LRU upload path.
+                jkgm_CreateGpuTexture(image_texture);
+
+                glTexImage2D(
+                    GL_TEXTURE_2D, 0,
+                    entry->albedo_hasAlpha ? GL_RGBA8 : GL_RGB8,
+                    entry->albedo_width,
+                    entry->albedo_height,
+                    0,
+                    entry->albedo_hasAlpha ? GL_BGRA : GL_BGR,
+                    GL_UNSIGNED_BYTE,
+                    data);
+#endif
                 //glGetTexImage(GL_TEXTURE_2D, 0, entry->albedo_hasAlpha ? GL_BGRA : GL_BGR, GL_UNSIGNED_BYTE, data);
                 //printf("%x\n", *(uint32_t*)data);
                 texture->texture_id = image_texture;
@@ -623,6 +756,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                         {"status", allocated ? "uploaded" : "storage_mismatch"}, {"kind", "albedo"},
                         {"material", material->mat_full_fpath}, {"cel", cel}, {"path", path},
                         {"texture_id", image_texture}, {"cpu_cached", albedoWasCached},
+                        { "gpu_reused", gpuReused },
                         {"decoded_width", entry->albedo_width}, {"decoded_height", entry->albedo_height},
                         {"has_alpha", entry->albedo_hasAlpha != 0},
                         {"gpu_width", gpuWidth}, {"gpu_height", gpuHeight}, {"gpu_internal_format", gpuFormat}
@@ -647,7 +781,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
 #endif
                 texture->albedo_data = NULL;
                 entry->albedo_data = NULL;
-                glDeleteTextures(1, &image_texture);
+                if (image_texture)
+                    glDeleteTextures(1, &image_texture);
                 if (data) {
                     free(data);
                 }
@@ -672,22 +807,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
 
         if (has_emissive)
         {
-            GLuint emiss_texture;
-            glGenTextures(1, &emiss_texture);
-            glBindTexture(GL_TEXTURE_2D, emiss_texture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-            if (jkPlayer_enableTextureFilter)
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            }
-            else
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            }
+            // Added: Defer GPU texture creation until after shared cache lookup.
+            GLuint emiss_texture = 0;
 
             const char* path = emissive_tex.c_str();
 
@@ -702,9 +823,31 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 //printf("Loaded %s\n", path);
                 //glTexStorage2D(GL_TEXTURE_2D, 1, entry->emissive_hasAlpha ? GL_RGBA8 : GL_RGB8, width, height);
                 //glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, entry->emissive_hasAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, data);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                glTexImage2D(GL_TEXTURE_2D, 0, entry->emissive_hasAlpha ? GL_RGBA8 : GL_RGB8, entry->emissive_width, entry->emissive_height, 0,  entry->emissive_hasAlpha ? GL_RGBA : GL_RGB,     GL_UNSIGNED_BYTE, data);
+                // Added: Share compatible JKGM emissive GPU textures.
+#if !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+                jkgm_AcquireGpuTexture(
+                    emiss_texture,
+                    "emissive",
+                    emissive_tex,
+                    entry->emissive_width,
+                    entry->emissive_height,
+                    entry->emissive_hasAlpha,
+                    entry->emissive_hasAlpha ? GL_RGBA : GL_RGB,
+                    data);
+#else
+                // Added: Initialize GPU texture for the LRU upload path.
+                jkgm_CreateGpuTexture(emiss_texture);
+
+                glTexImage2D(
+                    GL_TEXTURE_2D, 0,
+                    entry->emissive_hasAlpha ? GL_RGBA8 : GL_RGB8,
+                    entry->emissive_width,
+                    entry->emissive_height,
+                    0,
+                    entry->emissive_hasAlpha ? GL_RGBA : GL_RGB,
+                    GL_UNSIGNED_BYTE,
+                    data);
+#endif
                 //glGetTexImage(GL_TEXTURE_2D, 0, entry->emissive_hasAlpha ? GL_BGRA : GL_BGR, GL_UNSIGNED_BYTE, data);
                 //printf("%x\n", *(uint32_t*)data);
                 texture->emissive_texture_id = emiss_texture;
@@ -715,7 +858,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
             {
                 texture->emissive_data = NULL;
                 entry->emissive_data = NULL;
-                glDeleteTextures(1, &emiss_texture);
+                if (emiss_texture)
+                    glDeleteTextures(1, &emiss_texture);
                 if (data) {
                     free(data);
                 }
@@ -724,23 +868,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
 
         if (has_displacement)
         {
-            //printf("%s\n", displacement_tex.c_str());
-            GLuint displace_texture;
-            glGenTextures(1, &displace_texture);
-            glBindTexture(GL_TEXTURE_2D, displace_texture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-            if (jkPlayer_enableTextureFilter)
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            }
-            else
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            }
+            // Added: Defer GPU texture creation until after shared cache lookup.
+            GLuint displace_texture = 0;
 
             const char* path = displacement_tex.c_str();
 
@@ -755,9 +884,31 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 //printf("Loaded %s\n", path);
                 //glTexStorage2D(GL_TEXTURE_2D, 1, entry->displacement_hasAlpha ? GL_RGBA8 : GL_RGB8, width, height);
                 //glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, entry->displacement_hasAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, data);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                glTexImage2D(GL_TEXTURE_2D, 0, entry->displacement_hasAlpha ? GL_RGBA8 : GL_RGB8, entry->displacement_width, entry->displacement_height, 0,  entry->displacement_hasAlpha ? GL_RGBA : GL_RGB,     GL_UNSIGNED_BYTE, data);
+                // Added: Share compatible JKGM displacement GPU textures.
+#if !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+                jkgm_AcquireGpuTexture(
+                    displace_texture,
+                    "displacement",
+                    displacement_tex,
+                    entry->displacement_width,
+                    entry->displacement_height,
+                    entry->displacement_hasAlpha,
+                    entry->displacement_hasAlpha ? GL_RGBA : GL_RGB,
+                    data);
+#else
+                // Added: Initialize GPU texture for the LRU upload path.
+                jkgm_CreateGpuTexture(displace_texture);
+
+                glTexImage2D(
+                    GL_TEXTURE_2D, 0,
+                    entry->displacement_hasAlpha ? GL_RGBA8 : GL_RGB8,
+                    entry->displacement_width,
+                    entry->displacement_height,
+                    0,
+                    entry->displacement_hasAlpha ? GL_RGBA : GL_RGB,
+                    GL_UNSIGNED_BYTE,
+                    data);
+#endif
                 //glGetTexImage(GL_TEXTURE_2D, 0, entry->displacement_hasAlpha ? GL_BGRA : GL_BGR, GL_UNSIGNED_BYTE, data);
                 //printf("%x\n", *(uint32_t*)data);
                 texture->displacement_texture_id = displace_texture;
@@ -768,7 +919,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
             {
                 texture->displacement_data = NULL;
                 entry->displacement_data = NULL;
-                glDeleteTextures(1, &displace_texture);
+                if (displace_texture)
+                    glDeleteTextures(1, &displace_texture);
                 if (data) {
                     free(data);
                 }
