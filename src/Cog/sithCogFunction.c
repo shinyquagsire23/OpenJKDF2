@@ -669,7 +669,7 @@ void sithCogFunction_GetThingTemplateCount(sithCog *pCog)
     if ( v2 )
     {
         template_count = 0;
-        for (int i = 0; i < v1->numThings; i++ )
+        for (int i = 0; i <= v1->numThings; i++ )
         {
             SithThing* thing = &v1->aThings[i];
             if ( thing->type && thing->type != SITH_THING_CORPSE && thing->pTemplate == v2 )
