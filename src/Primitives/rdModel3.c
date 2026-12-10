@@ -26,7 +26,7 @@
 #include "Engine/rdColormap.h"
 #include "Primitives/rdPrimit3.h"
 #include "Primitives/rdDebug.h"
-#include "World/jkPlayer.h" // Added: Access JKGM enable setting.
+#include "World/jkPlayer.h" // Access JKGM enable setting.
 #ifdef SITHRENDER_LEIA_LIGHTING
 #include "World/sithLeiaLighting.h"
 static flex_t rdModel3_leiaMeshDiffuse = (flex_t)0.0;
@@ -1968,7 +1968,7 @@ void rdModel3_PreloadMaterials(rdModel3 *pModel3) {
                 if (pTex->alphaMats[mip].texture_loaded) {
                     continue;
                 }
-                // Added: Defer indexed JKGM precaching until the
+                // Defer indexed JKGM precaching until the
                 // appropriate scene colormap is available.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
                 if (jkPlayer_bEnableJkgm

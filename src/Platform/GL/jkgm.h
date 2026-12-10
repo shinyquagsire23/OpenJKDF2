@@ -28,7 +28,7 @@ void jkgm_populate_cache();
 void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial* material, int is_alpha_tex, int mipmap_level, int cel);
 int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha, rdMaterial* material, rdTexture* pRdTexture, int cel);
 void jkgm_free_cache_entry(jkgm_cache_entry_t* entry);
-// Added: Release a reference to a shared JKGM GPU texture.
+// Release a reference to a shared JKGM GPU texture.
 #if !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
 int jkgm_ReleaseGpuTexture(uint32_t texture_id);
 #endif

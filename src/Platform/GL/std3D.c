@@ -7,7 +7,7 @@
 #include "Win95/Video.h"
 #include "World/sithWorld.h"
 #include "Engine/rdColormap.h"
-#include "Engine/rdMaterial.h" // Added: Full indexed texture precaching.
+#include "Engine/rdMaterial.h" // Full indexed texture precaching.
 #include "Engine/rdroid.h"
 #include "Main/jkGame.h"
 #include "Gui/jkGUIRend.h"
@@ -1067,7 +1067,7 @@ void std3D_FreeResources()
     has_initted = false;
 }
 
-// Added: Select the colormap appropriate for the current rendering context.
+// Select the colormap appropriate for the current rendering context.
 rdColormap* std3D_GetSceneColormap(void)
 {
     if (std3D_pOffscreenCanvas && rdColormap_pCurMap)
@@ -1079,7 +1079,7 @@ rdColormap* std3D_GetSceneColormap(void)
     return NULL;
 }
 
-// Added: Full indexed texture precaching after world initialization.
+// Full indexed texture precaching after world initialization.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
     && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
 
@@ -1146,7 +1146,7 @@ static int std3D_PreloadWorldMaterials(
     return 1;
 }
 
-// Added: Precache indexed materials using the initialized scene colormap.
+// Precache indexed materials using the initialized scene colormap.
 void std3D_PreloadIndexedWorldTextures(void)
 {
     if (Main_bHeadless
@@ -1165,7 +1165,7 @@ void std3D_PreloadIndexedWorldTextures(void)
         return;
 #endif
 
-    // Added: Measure precaching time independently.
+    // Measure precaching time independently.
     const uint64_t frequency = SDL_GetPerformanceFrequency();
     const uint64_t start = SDL_GetPerformanceCounter();
 
@@ -1189,7 +1189,7 @@ void std3D_PreloadIndexedWorldTextures(void)
         * 1000.0 / (double)frequency
         : 0.0;
 
-    // Added: Count actual occupied surface-cache slots.
+    // Count actual occupied surface-cache slots.
     size_t occupied = 0;
 
     for (size_t i = 0; i < std3D_loadedTexturesAmt; i++)
@@ -1305,7 +1305,7 @@ int std3D_StartScene()
     glClearColor(0.0, 0.0, 0.0, std3D_pOffscreenCanvas ? 0.0 : 1.0);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     
-    // Added: Select the scene colormap before checking whether
+    // Select the scene colormap before checking whether
     // it needs uploading, preserving offscreen rendering priority.
     rdColormap* colormap = std3D_GetSceneColormap();
 
@@ -4368,7 +4368,7 @@ void std3D_PurgeSurfaceRefs(rdDDrawSurface *texture)
     }
 }
 
-// Added: Release shared JKGM textures without invalidating
+// Release shared JKGM textures without invalidating
 // other surfaces that reference the same GPU texture.
 static void std3D_ReleaseSurfaceTexture(GLuint texture_id)
 {

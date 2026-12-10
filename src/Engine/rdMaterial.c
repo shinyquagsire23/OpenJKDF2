@@ -729,7 +729,7 @@ void rdMaterial_FreeEntry(rdMaterial* pMaterial)
                     rdDDrawSurface* surface = &pTex->alphaMats[j];
 
 #if defined(SDL2_RENDER) || defined(TARGET_RETRO_HOMEBREW)
-                    // Added: Purge textures even when only the opaque surface is loaded.
+                    // Purge textures even when only the opaque surface is loaded.
                     if (surface->texture_loaded || pTex->opaqueMats[j].texture_loaded) {
                         stdPlatform_Printf("OpenJKDF2: rdMaterial_FreeEntry %s %x\n", pMaterial->mat_fpath, surface->texture_id);
                         std3D_PurgeSurfaceRefs(&pTex->alphaMats[j]);
@@ -772,7 +772,7 @@ void rdMaterial_FreeEntry(rdMaterial* pMaterial)
             rdDDrawSurface* surface = &pTex->alphaMats[j];
 
 #if defined(SDL2_RENDER) || defined(TARGET_RETRO_HOMEBREW)
-            // Added: Purge textures even when only the opaque surface is loaded.
+            // Purge textures even when only the opaque surface is loaded.
             if (surface->texture_loaded || pTex->opaqueMats[j].texture_loaded) {
                 stdPlatform_Printf("OpenJKDF2: rdMaterial_FreeEntry %s %x\n", pMaterial->mat_fpath, surface->texture_id);
                 std3D_PurgeSurfaceRefs(&pTex->alphaMats[j]);

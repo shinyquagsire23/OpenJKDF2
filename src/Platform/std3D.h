@@ -109,11 +109,11 @@ void std3D_RemoveTextureFromCacheList(rdDDrawSurface *pCacheTexture); // TODO: m
 void std3D_AddTextureToCacheList(rdDDrawSurface *pTexture); // TODO: mark the address for this
 int std3D_PurgeTextureCache(size_t size);
 void std3D_PurgeEntireTextureCache();
-// Added: Retrieve the colormap appropriate for the current scene.
+// Retrieve the colormap appropriate for the current scene.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
 rdColormap* std3D_GetSceneColormap(void);
 #endif
-// Added: Full indexed texture precaching.
+// Full indexed texture precaching.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
     && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
 void std3D_PreloadIndexedWorldTextures(void);
