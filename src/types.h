@@ -413,6 +413,14 @@ typedef struct stdDebugConsoleCmd stdDebugConsoleCmd;
 
 typedef struct Darray Darray;
 
+// Standalone SDL receives fractional mouse motion. Keep the retail axis ABI
+// for memory-mapped and non-SDL backends.
+#if defined(SDL2_RENDER) && defined(NO_JK_MMAP)
+typedef double stdControlAxisValue_t;
+#else
+typedef int stdControlAxisValue_t;
+#endif
+
 typedef struct stdControlKeyInfoEntry stdControlKeyInfoEntry;
 
 #if !defined(SDL2_RENDER) && defined(WIN32)

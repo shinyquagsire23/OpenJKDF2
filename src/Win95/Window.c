@@ -702,8 +702,8 @@ void Window_RenderProbeGameplayFrame(void)
 
 #endif
 
-int Window_lastXRel = 0;
-int Window_lastYRel = 0;
+stdControlAxisValue_t Window_lastXRel = 0;
+stdControlAxisValue_t Window_lastYRel = 0;
 int Window_lastSampleTime = 0;
 int Window_lastSampleMs = 0;
 int Window_bMouseLeft = 0;
@@ -747,6 +747,14 @@ static void Window_TranslateMouseToCanvas(int rawX, int rawY, int* pOutX, int* p
         *pOutY = 0;
 }
 
+void Window_ClearMouseMotion(void)
+{
+    Window_lastXRel = 0;
+    Window_lastYRel = 0;
+    stdControl_aAxisStates[AXIS_MOUSE_X] = 0;
+    stdControl_aAxisStates[AXIS_MOUSE_Y] = 0;
+}
+
 void Window_HandleMouseMove(SDL_MouseMotionEvent *event)
 {
     int x = (int)event->x;
@@ -765,8 +773,8 @@ void Window_HandleMouseMove(SDL_MouseMotionEvent *event)
     // milliseconds to keep Window_lastSampleTime's units (set from SDL_GetTicks()).
     Window_lastSampleMs = (int)(event->timestamp / 1000000) - Window_lastSampleTime;
     //Window_lastSampleTime = event->timestamp;
-    Window_lastXRel += (int)event->xrel;
-    Window_lastYRel += (int)event->yrel;
+    Window_lastXRel += (stdControlAxisValue_t)event->xrel;
+    Window_lastYRel += (stdControlAxisValue_t)event->yrel;
 
     Window_msg_main_handler(g_hWnd, WM_MOUSEMOVE, 0, pos);
 }
@@ -873,10 +881,14 @@ void Window_HandleWindowEvent(SDL_Event* event)
             stdPlatform_Printf("Mouse left window %d\n", event->window.windowID);
             break;
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
+            if (event->window.windowID == SDL_GetWindowID(displayWindow))
+                Window_ClearMouseMotion();
             stdPlatform_Printf("Window %d gained keyboard focus\n", event->window.windowID);
             Window_bNeedsKeyboardFixed = 0;
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+            if (event->window.windowID == SDL_GetWindowID(displayWindow))
+                Window_ClearMouseMotion();
             stdPlatform_Printf("Window %d lost keyboard focus\n", event->window.windowID);
             if (stdControl_IsSystemKeyboardShowing() && Window_bNeedsKeyboardFixed) {
                 stdPlatform_Printf("Fixing keyboard...\n");
@@ -1046,8 +1058,7 @@ void Window_UpdateHeadless()
         if (jkGame_isDDraw != last_jkGame_isDDraw) {
             Window_menu_mouseX = Window_mouseX;
             Window_menu_mouseY = Window_mouseY;
-            Window_lastXRel = 0;
-            Window_lastYRel = 0;
+            Window_ClearMouseMotion();
         }
     }
 
@@ -1655,8 +1666,7 @@ void Window_SdlUpdate()
         if (jkGame_isDDraw != last_jkGame_isDDraw) {
             Window_menu_mouseX = Window_mouseX;
             Window_menu_mouseY = Window_mouseY;
-            Window_lastXRel = 0;
-            Window_lastYRel = 0;
+            Window_ClearMouseMotion();
         }
 
 #ifdef QUAKE_CONSOLE
@@ -1667,8 +1677,7 @@ void Window_SdlUpdate()
         else if (!jkQuakeConsole_bOpen && jkQuakeConsole_bOpen != last_jkQuakeConsole_bOpen) {
             Window_menu_mouseX = Window_mouseX;
             Window_menu_mouseY = Window_mouseY;
-            Window_lastXRel = 0;
-            Window_lastYRel = 0;
+            Window_ClearMouseMotion();
         }
 
         if (jkQuakeConsole_bOpen)
