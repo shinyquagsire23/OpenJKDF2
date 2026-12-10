@@ -541,17 +541,20 @@ flex_t sithPuppet_UpdateThingMove(SithThing *pThing)
             // each mouse read with the last one (stdControl_ReadMouse), which the SDL layer does not do.
             // With fixed-step physics the 4th-frame count could also land only on frames that run no
             // step, so the choice was never made. Choose from the average yaw rate over a fixed time.
-            pThing->puppet->turnYawAccum += thinga * sithTime_g_frameTimeFlex;
+            // Accumulate degrees before applying the threshold. Scaling the
+            // velocity by 0.0002 first loses small steps in Q16.16.
+            pThing->puppet->turnYawAccum += pThing->physicsParams.angularVelocity.y * sithTime_g_frameTimeFlex;
             pThing->puppet->turnTimeAccum += sithTime_g_frameTimeFlex;
             if ( pThing->puppet->turnTimeAccum < SITHPUPPET_TURN_SAMPLE_SECS )
                 return thinga;
-            flex_t turnAvg = pThing->puppet->turnYawAccum / pThing->puppet->turnTimeAccum;
+            flex_t turnYaw = pThing->puppet->turnYawAccum;
+            flex_t turnThreshold = pThing->puppet->turnTimeAccum * 50;
             pThing->puppet->turnYawAccum = 0.0;
             pThing->puppet->turnTimeAccum = 0.0;
-            if ( turnAvg >= -0.01 )
+            if ( turnYaw >= -turnThreshold )
             {
                 anim = SITH_ANIM_TURNRIGHT;
-                if ( turnAvg <= 0.01 )
+                if ( turnYaw <= turnThreshold )
                     anim = SITH_ANIM_STAND;
             }
             else
