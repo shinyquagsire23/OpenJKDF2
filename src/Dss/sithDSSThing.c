@@ -1,6 +1,7 @@
 #include "sithDSSThing.h"
 
 #include "Cog/sithCog.h"
+#include "Gameplay/sithPlayer.h"
 #include "World/sithSoundClass.h"
 #include "Devices/sithSoundMixer.h"
 #include "World/sithSurface.h"
@@ -19,6 +20,7 @@
 #include "Devices/sithComm.h"
 #include "stdPlatform.h"
 #include "jk.h"
+#include <string.h>
 
 // Added: dynamic peer-created thing GUIDs (upper 16 bits != 0) whose removal
 // arrived before their DSS_CREATETHING. Kept in a single static ring-buffer
@@ -26,7 +28,7 @@
 //   op 0: reset all entries
 //   op 1: forget entries created by playerNum (guid >> 16 == playerNum + 1)
 //   op 2: record removed dynamic guid (flag: 1 = taken only, 0 = hard destroy)
-//   op 3: consume & check whether guid was already removed (flag: bRespawns)
+//   op 3: check whether guid was already removed (flag: bRespawns)
 static int sithDSSThing_RemovedGuidOp(int op, int32_t guid, int flag)
 {
     enum { SITH_REMOVED_GUID_CAP = 64 };
@@ -87,12 +89,9 @@ static int sithDSSThing_RemovedGuidOp(int op, int32_t guid, int flag)
         {
             if ( s_guids[i] == guid )
             {
-                int takenOnly = s_takenOnly[i];
-                s_guids[i] = 0;
-                s_takenOnly[i] = 0;
-                if ( takenOnly && flag )
-                    return 0;
-                return 1;
+                // Keep the marker until normal eviction or a slot reset.
+                // More than one copy of a create packet can arrive late.
+                return !s_takenOnly[i] || !flag;
             }
         }
         return 0;
@@ -101,14 +100,115 @@ static int sithDSSThing_RemovedGuidOp(int op, int32_t guid, int flag)
     return 0;
 }
 
+// The host can receive a pickup request before the creator's packet. Keep
+// only the original request fields, and recheck the item and player at create.
+typedef struct sithPendingTake
+{
+    int32_t guid;
+    int32_t actorGuid;
+    uint32_t sender;
+    uint32_t receivedMs;
+    int senderSlot;
+    int kind;
+} sithPendingTake;
+
+enum { SITH_PENDING_TAKE_CAP = 64, SITH_PENDING_TAKE_MS = 5000 };
+static sithPendingTake sithDSSThing_pendingTakes[SITH_PENDING_TAKE_CAP];
+static unsigned int sithDSSThing_nextPendingTake;
+
+static void sithDSSThing_QueueTake(const SithMessage *msg)
+{
+    int32_t guid = msg->pktData[0];
+    int32_t actorGuid = msg->pktData[1];
+    if ((((uint32_t)guid >> 16) - 1u) >= JKPLAYER_NUM_INFOS)
+        return;
+
+    uint32_t senderSlot = sithPlayer_GetPlayerNum(msg->netMsg.idx);
+    if (senderSlot >= JKPLAYER_NUM_INFOS || !(jkPlayer_playerInfos[senderSlot].flags & 1))
+        return;
+
+    if (msg->netMsg.cogMsgId == DSS_TAKEITEM1)
+    {
+        SithThing *player = jkPlayer_playerInfos[senderSlot].pLocalPlayer;
+        if (!(Main_bMotsCompat && actorGuid == -1) && (!player || player->guid != actorGuid))
+            return;
+    }
+    else if (msg->netMsg.idx != (uint32_t)sithNet_serverNetId)
+        return;
+
+    const uint32_t now = stdPlatform_GetTimeMsec();
+    sithPendingTake *entry = NULL;
+    for (size_t i = 0; i < SITH_PENDING_TAKE_CAP; ++i)
+    {
+        if (sithDSSThing_pendingTakes[i].guid == guid)
+        {
+            if (now - sithDSSThing_pendingTakes[i].receivedMs <= SITH_PENDING_TAKE_MS)
+                return;
+            entry = &sithDSSThing_pendingTakes[i];
+            break;
+        }
+    }
+    if (!entry)
+        entry = &sithDSSThing_pendingTakes[sithDSSThing_nextPendingTake++ % SITH_PENDING_TAKE_CAP];
+    entry->guid = guid;
+    entry->actorGuid = actorGuid;
+    entry->sender = msg->netMsg.idx;
+    entry->senderSlot = (int)senderSlot;
+    entry->receivedMs = now;
+    entry->kind = msg->netMsg.cogMsgId;
+}
+
+static void sithDSSThing_ApplyPendingTake(SithThing *item)
+{
+    for (size_t i = 0; i < SITH_PENDING_TAKE_CAP; ++i)
+    {
+        sithPendingTake *entry = &sithDSSThing_pendingTakes[i];
+        if (!entry->guid || entry->guid != item->guid)
+            continue;
+        sithPendingTake take = *entry;
+        entry->guid = 0;
+        if (item->type != SITH_THING_ITEM || (item->flags & (SITH_TF_DISABLED | SITH_TF_DESTROYED))
+            || stdPlatform_GetTimeMsec() - take.receivedMs > SITH_PENDING_TAKE_MS
+            || !(jkPlayer_playerInfos[take.senderSlot].flags & 1)
+            || jkPlayer_playerInfos[take.senderSlot].playerNetId != take.sender)
+            return;
+        if (take.kind == DSS_TAKEITEM1)
+        {
+            SithThing *player = jkPlayer_playerInfos[take.senderSlot].pLocalPlayer;
+            if (!sithNet_isServer || (!(Main_bMotsCompat && take.actorGuid == -1)
+                && (!player || player->guid != take.actorGuid)))
+                return;
+        }
+        else if (sithNet_isServer || take.sender != (uint32_t)sithNet_serverNetId)
+            return;
+
+        SithMessage msg = {0};
+        msg.netMsg.idx = take.sender;
+        msg.netMsg.cogMsgId = take.kind;
+        msg.netMsg.msg_size = 8;
+        msg.pktData[0] = take.guid;
+        msg.pktData[1] = take.actorGuid;
+        sithDSSThing_ProcessTake(&msg);
+        return;
+    }
+}
+
 void sithDSSThing_ResetRemovedGuids(void)
 {
     sithDSSThing_RemovedGuidOp(0, 0, 0);
+    memset(sithDSSThing_pendingTakes, 0, sizeof(sithDSSThing_pendingTakes));
+    sithDSSThing_nextPendingTake = 0;
 }
 
 void sithDSSThing_ForgetRemovedGuidsForSlot(int playerNum)
 {
     sithDSSThing_RemovedGuidOp(1, playerNum, 0);
+    for (size_t i = 0; i < SITH_PENDING_TAKE_CAP; ++i)
+    {
+        sithPendingTake *entry = &sithDSSThing_pendingTakes[i];
+        if (entry->senderSlot == playerNum || ((uint32_t)entry->guid >> 16) == (uint32_t)playerNum + 1u)
+            entry->guid = 0;
+    }
 }
 
 void sithDSSThing_Pos(SithThing *pThing, int toID, int dpFlags)
@@ -1510,6 +1610,9 @@ void sithDSSThing_Take(SithThing *pItem, SithThing *pThing, int outstream)
         return;
     }
     pItemThing2 = sithThing_GetGuidThing(itemThingId);
+    if (!pItemThing2 && pItem->type == SITH_THING_ITEM && (pItem->itemParams.flags & SITH_ITEM_RESPAWN_MP)
+        && !(pItem->flags & SITH_TF_DESTROYED) && (((uint32_t)itemThingId >> 16) - 1u) < JKPLAYER_NUM_INFOS)
+        pItemThing2 = pItem; // An unindexed live respawning item still uses the ordinary take path.
     if ( !pItemThing2 && sithNet_isServer )
     {
         // Fixed: sithComm_netMsgTmp.netMsg.idx is stale on this local path;
@@ -1517,7 +1620,10 @@ void sithDSSThing_Take(SithThing *pItem, SithThing *pThing, int outstream)
         int isDynamic = (((uint32_t)itemThingId >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS;
         int toId = isDynamic ? -1 : sithComm_netMsgTmp.netMsg.idx;
         if ( isDynamic )
+        {
+            sithDSSThing_RemovedGuidOp(2, itemThingId, 0);
             pItem->flags |= SITH_TF_DESTROYED;
+        }
         sithComm_netMsgTmp.pktData[0] = itemThingId;
         sithComm_netMsgTmp.netMsg.flag_maybe = 0;
         sithComm_netMsgTmp.netMsg.cogMsgId = DSS_DESTROYTHING;
@@ -1560,18 +1666,24 @@ int sithDSSThing_ProcessTake(SithMessage *pMsg)
         if ( sithNet_isServer )
         {
             int isDynamic = (((uint32_t)v1 >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS;
-            v6 = isDynamic ? -1 : pMsg->netMsg.idx;
-            if ( isDynamic )
-                sithDSSThing_RemovedGuidOp(2, v1, 0);
+            if (isDynamic && !sithDSSThing_RemovedGuidOp(3, v1, 1))
+            {
+                if (pMsg->netMsg.cogMsgId == DSS_TAKEITEM1)
+                    sithDSSThing_QueueTake(pMsg);
+                return 0;
+            }
+            v6 = pMsg->netMsg.idx;
             sithComm_netMsgTmp.pktData[0] = v1;
             sithComm_netMsgTmp.netMsg.flag_maybe = 0;
             sithComm_netMsgTmp.netMsg.cogMsgId = DSS_DESTROYTHING;
             sithComm_netMsgTmp.netMsg.msg_size = 4;
             sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v6, 255, 1);
         }
-        else if ( pMsg->netMsg.cogMsgId == DSS_TAKEITEM2 )
+        else if ( pMsg->netMsg.cogMsgId == DSS_TAKEITEM2 && pMsg->netMsg.idx == (uint32_t)sithNet_serverNetId )
         {
             sithDSSThing_RemovedGuidOp(2, v1, 1);
+            // A respawning item still needs the confirmed take once created.
+            sithDSSThing_QueueTake(pMsg);
         }
         return 0;
     }
@@ -1607,6 +1719,8 @@ int sithDSSThing_ProcessTake(SithMessage *pMsg)
             pMsg->netMsg.cogMsgId = DSS_TAKEITEM2;
             sithComm_SendMsgToPlayer(pMsg, -1, 1, 1);
         }
+        if (v2->type == SITH_THING_ITEM && !(v2->itemParams.flags & SITH_ITEM_RESPAWN_MP))
+            sithDSSThing_RemovedGuidOp(2, v1, 0);
         sithItem_SetItemTaken(v2, v4, 1);
         return 1;
     }
@@ -1669,6 +1783,7 @@ int sithDSSThing_ProcessCreateThing(SithMessage *pMsg)
             {
                 pCreated->guid = newGuid;
                 pCreated->flags |= SITH_TF_INVULN;
+                sithDSSThing_ApplyPendingTake(pCreated);
                 return 1;
             }
         }
@@ -1687,6 +1802,7 @@ int sithDSSThing_ProcessCreateThing(SithMessage *pMsg)
             {
                 pCreated->guid = newGuid;
                 pCreated->flags |= SITH_TF_INVULN;
+                sithDSSThing_ApplyPendingTake(pCreated);
                 return 1;
             }
         }
@@ -1712,6 +1828,7 @@ int sithDSSThing_ProcessDestroyThing(SithMessage *pMsg)
     SithThing* pThing = sithThing_GetGuidThing(guid);
     if ( pThing )
     {
+        sithDSSThing_RemovedGuidOp(2, guid, 0);
         sithThing_DestroyThing(pThing);
         return 1;
     }
@@ -1840,6 +1957,7 @@ int sithDSSThing_ProcessMOTSNew1(SithMessage *msg)
     }
     psVar1->guid = uVar3;
     psVar1->flags |= SITH_TF_INVULN;
+    sithDSSThing_ApplyPendingTake(psVar1);
     return 1;
 }
 
