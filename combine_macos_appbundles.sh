@@ -1,22 +1,51 @@
 #!/bin/sh
+set -e
 
-rm -rf OpenJKDF2_universal.app
-cp -r OpenJKDF2.app OpenJKDF2_universal.app
+arm=OpenJKDF2.app/Contents/MacOS
+intel=OpenJKDF2_x86_64.app/Contents/MacOS
+bundle=OpenJKDF2_universal.app
+out=$bundle/Contents/MacOS
 
-rm -rf OpenJKDF2_universal.app/Contents/MacOS/openjkdf2-64.dsym
-cp -r OpenJKDF2.app/Contents/MacOS/openjkdf2-64.dsym OpenJKDF2_universal.app/Contents/MacOS/openjkdf2-64_arm64.dsym
-cp -r OpenJKDF2_x86_64.app/Contents/MacOS/openjkdf2-64.dsym OpenJKDF2_universal.app/Contents/MacOS/openjkdf2-64_x86_64.dsym
+rm -rf "$bundle"
+cp -R OpenJKDF2.app "$bundle"
+mv "$out/openjkdf2-64.dsym" "$out/openjkdf2-64_arm64.dsym"
+cp -R "$intel/openjkdf2-64.dsym" "$out/openjkdf2-64_x86_64.dsym"
 
-lipo -create -output OpenJKDF2_universal.app/Contents/MacOS/openjkdf2-64 OpenJKDF2.app/Contents/MacOS/openjkdf2-64 OpenJKDF2_x86_64.app/Contents/MacOS/openjkdf2-64
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
 
-lipo -create -output OpenJKDF2_universal.app/Contents/MacOS/libz.1.dylib OpenJKDF2.app/Contents/MacOS/libz.1.dylib OpenJKDF2_x86_64.app/Contents/MacOS/libz.1.dylib
+select_slice() {
+    if [ "$(lipo -archs "$1")" = "$2" ]; then
+        printf '%s\n' "$1"
+    else
+        lipo "$1" -thin "$2" -output "$scratch/$2" || return 1
+        printf '%s\n' "$scratch/$2"
+    fi
+}
 
-lipo -create -output OpenJKDF2_universal.app/Contents/MacOS/libGameNetworkingSockets.dylib OpenJKDF2.app/Contents/MacOS/libGameNetworkingSockets.dylib OpenJKDF2_x86_64.app/Contents/MacOS/libGameNetworkingSockets.dylib
-lipo -create -output OpenJKDF2_universal.app/Contents/MacOS/libcrypto.dylib OpenJKDF2.app/Contents/MacOS/libcrypto.dylib OpenJKDF2_x86_64.app/Contents/MacOS/libcrypto.dylib
+combine() {
+    name=$1
+    arm_file=$(select_slice "$arm/$name" arm64)
+    intel_file=$(select_slice "$intel/$name" x86_64)
+    lipo -create "$arm_file" "$intel_file" -output "$out/$name"
+    lipo -verify_arch arm64 x86_64 "$out/$name"
+}
 
-chmod 774 OpenJKDF2_universal.app/Contents/MacOS/openjkdf2-64
-chmod 774 OpenJKDF2_universal.app/Contents/MacOS/*.dylib
+combine openjkdf2-64
+# Both builds must supply the same libraries. Reject a missing slice before
+# signing a bundle which would only launch on one architecture.
+for name in libz.1.dylib libGameNetworkingSockets.dylib libcrypto.dylib libopenal.1.dylib; do
+    if [ ! -f "$arm/$name" ] || [ ! -f "$intel/$name" ]; then
+        echo "Missing required input for $name" >&2
+        exit 1
+    fi
+done
+for library in "$intel"/*.dylib; do
+    test -f "$arm/${library##*/}" || { echo "Missing arm64 input: $library" >&2; exit 1; }
+done
+for library in "$arm"/*.dylib; do
+    combine "${library##*/}"
+done
 
-codesign -s - OpenJKDF2_universal.app --force --deep --verbose
-
-#tar czf macos-debug.tar.gz OpenJKDF2_universal.app
+chmod 774 "$out/openjkdf2-64" "$out"/*.dylib
+codesign -s - "$bundle" --force --deep --verbose

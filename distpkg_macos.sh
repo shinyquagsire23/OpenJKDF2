@@ -59,11 +59,11 @@ popd
 
 export PKG_CONFIG_PATH=$PKG_CONFIG_PATH_OLD
 
-./combine_macos_appbundles.sh
+./combine_macos_appbundles.sh || exit 1
 
 #zip -r macos-debug.zip OpenJKDF2_universal.app resource
 #tar czf macos-debug.tar.gz OpenJKDF2_universal.app resource
-tar czf macos-debug.tar.gz OpenJKDF2_universal.app
+tar czf macos-debug.tar.gz OpenJKDF2_universal.app || exit 1
 
 rm -rf build_darwin_x86_64
 rm -rf build_darwin64
