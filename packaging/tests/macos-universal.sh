@@ -36,7 +36,7 @@ cp both.dylib "$intel/libcrypto.dylib"
 sh "$combine"
 out=OpenJKDF2_universal.app/Contents/MacOS
 for file in "$out/openjkdf2-64" "$out"/*.dylib; do
-    lipo -verify_arch arm64 x86_64 "$file"
+    lipo "$file" -verify_arch arm64 x86_64
 done
 rm "$intel/libopenal.1.dylib"
 if sh "$combine"; then

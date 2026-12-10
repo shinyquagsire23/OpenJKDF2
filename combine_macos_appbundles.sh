@@ -28,7 +28,7 @@ combine() {
     arm_file=$(select_slice "$arm/$name" arm64)
     intel_file=$(select_slice "$intel/$name" x86_64)
     lipo -create "$arm_file" "$intel_file" -output "$out/$name"
-    lipo -verify_arch arm64 x86_64 "$out/$name"
+    lipo "$out/$name" -verify_arch arm64 x86_64
 }
 
 combine openjkdf2-64
