@@ -1442,12 +1442,8 @@ void sithControl_PlayerLook(SithThing *player, flex_t deltaSecs)
 LABEL_20:
                 if ( sithControl_GetKey(INPUT_FUNC_CENTER, 0) || (player->actorParams.flags & SITH_AF_VIEWCENTRING) != 0 )
                 {
-#ifdef QOL_IMPROVEMENTS
-                    // Scale appropriately to high framerates
-                    v8 = deltaSecs * 180.0 * (sithTime_g_fps / 50.0);
-#else
+                    // Center at 180 degrees per second, independent of the input rate.
                     v8 = deltaSecs * 180.0;
-#endif
                     player->actorParams.flags |= SITH_AF_VIEWCENTRING;
                     v9 = stdMath_ClipNearZero(stdMath_ClampValue(-player->actorParams.headPYR.x, v8));
                     if ( v9 == 0.0 )
