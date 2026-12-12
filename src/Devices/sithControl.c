@@ -83,6 +83,7 @@ static flex_t sithControl_GetTurnAxisVelocity(flex_t scale)
 
 static SithThing* sithControl_turnPlayer;
 static uint32_t sithControl_turnSignature;
+static uint32_t sithControl_turnIndex;
 static int sithControl_ownsYaw;
 static flex_t sithControl_yawWritten;
 
@@ -119,6 +120,7 @@ static void sithControl_BeginPlayerTurn(SithThing* player)
 
     sithControl_turnPlayer = player;
     sithControl_turnSignature = player->signature;
+    sithControl_turnIndex = player->idx;
     sithControl_ownsYaw = 0;
 }
 
@@ -322,6 +324,23 @@ void sithControl_Close()
 {
     if ( sithControl_bOpened )
     {
+        // MotS can close controls to save a cutscene entry, then resume with
+        // the same player still locked. Resolve the slot in the live world
+        // before touching it. The cached player can outlive the thing array.
+        SithWorld* world = sithWorld_g_pCurrentWorld;
+        if (!sithNet_isMulti && sithControl_ownsYaw && world && world->aThings
+            && world->numThingsLoaded > 0 && sithControl_turnIndex < (uint32_t)world->numThingsLoaded)
+        {
+            SithThing* player = &world->aThings[sithControl_turnIndex];
+            if (player == sithControl_turnPlayer && player == world->pLocalPlayer
+                && player == sithPlayer_g_pLocalPlayerThing && player->signature == sithControl_turnSignature
+                && player->type == SITH_THING_PLAYER && player->moveType == SITH_MT_PHYSICS
+                && !(player->flags & (SITH_TF_DEAD | SITH_TF_DESTROYED))
+                && player->physicsParams.angularVelocity.y == sithControl_yawWritten)
+                player->physicsParams.angularVelocity.y = 0.0;
+        }
+        sithControl_turnPlayer = NULL;
+        sithControl_ownsYaw = 0;
         if ( stdControl_Close() )
             sithControl_bOpened = 0;
     }

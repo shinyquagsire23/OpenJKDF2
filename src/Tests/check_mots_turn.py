@@ -12,8 +12,11 @@ cog = next((r/'Cog/sithCogFunctionThing.c').read_text(encoding='utf8') for r in 
 fns=['sithControl_BeginPlayerTurn','sithControl_WriteTurn','sithControl_ReleaseTurnRate','sithControl_GetTurnAxisVelocity','sithControl_PlayerMovementMots','sithControl_FreeCam']
 if 'sithControl_TakeTurn(' in src:
     fns.insert(0,'sithControl_TakeTurn')
+if 'void sithControl_ClearPendingTurn(' in src:
+    fns.append('sithControl_ClearPendingTurn')
+fns.extend(['sithControl_Open','sithControl_Close'])
 def fn(src,n):
- m=re.search(r'^(?:static )?(?:void|flex_t) '+n+r'\([^\n;]*\)\n\{',src,re.M)
+ m=re.search(r'^(?:static )?(?:void|int|flex_t) '+n+r'\([^\n;]*\)\n\{',src,re.M)
  assert m,n
  return src[m.start():src.index('\n}',m.end())+2]
 pre=r"""
@@ -31,7 +34,11 @@ static flex_t sithControl_008d7f44;
 static flex_t axis;
 static flex_t sithControl_yawWritten;
 static SithThing *sithControl_turnPlayer, *sithPlayer_g_pLocalPlayerThing, *scriptTarget;
-static uint32_t sithControl_turnSignature;
+static uint32_t sithControl_turnSignature, sithControl_turnIndex;
+static SithWorld *sithWorld_g_pCurrentWorld;
+static int sithControl_msIdle, sithControl_bOpened;
+#define stdControl_Open() 1
+#define stdControl_Close() 1
 static int sithControl_ownsYaw, sithNet_isMulti;
 static rdVector3 scriptRate;
 #define sithCogExec_PopVector(c,v) (*(v)=scriptRate)
@@ -67,7 +74,9 @@ static int sithThing_MotsTick(int i,int j,flex_t k){
 #define rdVector_Add3Acc(a,b) ((void)0)
 """
 post=r"""
-static SithThing player;
+static SithWorld world;
+static SithThing things[2];
+#define player things[1]
 static SithSurface surface;
 static void readTurn(int ground, float deg, float ratio, float seconds, int strafe){
   sithControl_008d7f44=ratio;
@@ -197,8 +206,54 @@ int main(void) {
         player.actorParams.flags&=~SITH_AF_CONTROLSDISABLED;
         sithNet_isMulti=0;
     }
+    // MotS can close and reopen controls on the same player. Exercise
+    // both a pending turn and a rate already used for a physics step.
+    enum { OWNED, SCRIPT, REPLACED, CHANGED, MULTI, NO_WORLD, NO_THINGS,
+           BAD_INDEX, OTHER_WORLD_PLAYER, OTHER_LOCAL_PLAYER, DEAD, CASES };
+    player.idx=1;
+    CHECK(sithControl_Open());
+    for(int stepped=0;stepped<=1;stepped++)
+    for(int c=0;c<CASES;c++) {
+        sithWorld_g_pCurrentWorld=&world;
+        world.aThings=things;
+        world.numThingsLoaded=2;
+        world.pLocalPlayer=&player;
+        readTurn(1,1,wide,stepped?dt:0,0);
+        flex_t written=player.physicsParams.angularVelocity.y;
+        CHECK(written!=0);
+        if(c==SCRIPT) {
+            scriptTarget=&player;
+            scriptRate.y=written;
+            sithCogFunctionThing_SetThingRotVel(NULL);
+        }
+        if(c==REPLACED) player.signature++;
+        if(c==CHANGED) player.physicsParams.angularVelocity.y=60;
+        if(c==MULTI) sithNet_isMulti=1;
+        if(c==NO_WORLD) sithWorld_g_pCurrentWorld=NULL;
+        if(c==NO_THINGS) world.aThings=NULL;
+        if(c==BAD_INDEX) world.numThingsLoaded=1;
+        if(c==OTHER_WORLD_PLAYER) world.pLocalPlayer=&things[0];
+        if(c==OTHER_LOCAL_PLAYER) sithPlayer_g_pLocalPlayerThing=&things[0];
+        if(c==DEAD) player.flags|=SITH_TF_DEAD;
+        sithControl_Close();
+        CHECK(!sithControl_bOpened);
+        flex_t expected=c==OWNED?0:c==CHANGED?60:written;
+        CLOSE(player.physicsParams.angularVelocity.y,expected);
+        sithNet_isMulti=0;
+        player.flags&=~SITH_TF_DEAD;
+        sithPlayer_g_pLocalPlayerThing=&player;
+        CHECK(sithControl_Open());
+        if(c==OWNED || c==SCRIPT) {
+            player.actorParams.flags|=SITH_AF_CONTROLSDISABLED;
+            readTurn(1,0,wide,dt,0);
+            CLOSE(player.physicsParams.angularVelocity.y,expected);
+            player.actorParams.flags&=~SITH_AF_CONTROLSDISABLED;
+            readTurn(1,0,wide,dt,0);
+            CLOSE(player.physicsParams.angularVelocity.y,0);
+        }
+    }
     if (errors) return 1;
-    puts("MotS ground, airborne, zoom, strafe, veto, keyboard and control suspension passed");
+    puts("MotS ground, airborne, zoom, strafe, veto, keyboard, suspension and control reopen passed");
     return 0;
 }
 """
