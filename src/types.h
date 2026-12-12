@@ -413,6 +413,14 @@ typedef struct stdDebugConsoleCmd stdDebugConsoleCmd;
 
 typedef struct Darray Darray;
 
+// Standalone SDL receives fractional mouse motion. Keep the retail axis ABI
+// for memory-mapped and non-SDL backends.
+#if defined(SDL2_RENDER) && defined(NO_JK_MMAP)
+typedef double stdControlAxisValue_t;
+#else
+typedef int stdControlAxisValue_t;
+#endif
+
 typedef struct stdControlKeyInfoEntry stdControlKeyInfoEntry;
 
 #if !defined(SDL2_RENDER) && defined(WIN32)
@@ -1355,6 +1363,10 @@ struct sithPuppet
     int32_t field_18;
     int32_t currentTrack;
     int32_t animStartedMs;
+    flex_t turnYawAccum; // Added: yaw turned and time passed since sithPuppet_UpdateThingMove last chose stand or turn
+    flex_t turnTimeAccum; // Added
+    flex_t turnMargin; // Added: bounded excess angle for standing pose selection
+    int turnDirection; // Added: discard previous samples on a reversal
 };
 
 typedef struct SithPuppetClassSubmode
