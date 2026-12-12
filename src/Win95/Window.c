@@ -13,6 +13,7 @@
 #include "Platform/stdControl.h"
 #include "stdPlatform.h"
 #include "Devices/sithConsole.h"
+#include "Devices/sithControl.h"
 #include "Platform/wuRegistry.h"
 #include "Main/jkQuakeConsole.h"
 #include "Main/jkTouchControls.h"
@@ -749,6 +750,7 @@ static void Window_TranslateMouseToCanvas(int rawX, int rawY, int* pOutX, int* p
 
 void Window_ClearMouseMotion(void)
 {
+    sithControl_ClearPendingTurn();
     Window_lastXRel = 0;
     Window_lastYRel = 0;
     stdControl_aAxisStates[AXIS_MOUSE_X] = 0;
