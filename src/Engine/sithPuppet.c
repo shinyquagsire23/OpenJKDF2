@@ -21,6 +21,9 @@
 // Added: how long the standing turn check averages the yaw rate before it picks stand or turn.
 // It ran every 4th frame, which is 67 ms apart at 60 fps.
 #define SITHPUPPET_TURN_SAMPLE_SECS (0.04)
+// A 125 Hz mouse contributes 0.4 degrees per report at 50 deg/s.
+// Allow for the report and the physics-step boundary moving relative to it.
+#define SITHPUPPET_TURN_MARGIN_DEG (0.625)
 
 // Added: Turbo Mode doubles AI firing animation speed.
 extern int jkDev_bTurbo;
@@ -316,7 +319,12 @@ void sithPuppet_ResetTrack(SithThing *pThing)
     v2->otherTrack = -1;
     v2->field_18 = -1;
     v2->currentTrack = -1;
-
+#ifdef QOL_IMPROVEMENTS
+    v2->turnYawAccum = 0;
+    v2->turnTimeAccum = 0;
+    v2->turnMargin = 0;
+    v2->turnDirection = 0;
+#endif
 }
 
 // MOTS altered?
@@ -543,23 +551,40 @@ flex_t sithPuppet_UpdateThingMove(SithThing *pThing)
             // step, so the choice was never made. Choose from the average yaw rate over a fixed time.
             // Accumulate degrees before applying the threshold. Scaling the
             // velocity by 0.0002 first loses small steps in Q16.16.
-            pThing->puppet->turnYawAccum += pThing->physicsParams.angularVelocity.y * sithTime_g_frameTimeFlex;
-            pThing->puppet->turnTimeAccum += sithTime_g_frameTimeFlex;
-            if ( pThing->puppet->turnTimeAccum < SITHPUPPET_TURN_SAMPLE_SECS )
+            sithPuppet* puppet = pThing->puppet;
+            puppet->turnYawAccum += pThing->physicsParams.angularVelocity.y * sithTime_g_frameTimeFlex;
+            puppet->turnTimeAccum += sithTime_g_frameTimeFlex;
+            if (puppet->turnTimeAccum < SITHPUPPET_TURN_SAMPLE_SECS)
                 return thinga;
-            flex_t turnYaw = pThing->puppet->turnYawAccum;
-            flex_t turnThreshold = pThing->puppet->turnTimeAccum * 50;
-            pThing->puppet->turnYawAccum = 0.0;
-            pThing->puppet->turnTimeAccum = 0.0;
-            if ( turnYaw >= -turnThreshold )
+
+            flex_t yaw = puppet->turnYawAccum;
+            flex_t threshold = puppet->turnTimeAccum * 50;
+            puppet->turnYawAccum = 0;
+            puppet->turnTimeAccum = 0;
+
+            // A report that straddles two samples makes one look fast and
+            // the next slow. Carry a bounded excess angle above 50 deg/s.
+            // Decay it by 5% each sample so an old turn cannot keep the
+            // shuffle alive indefinitely below the threshold. This affects
+            // pose choice only. Track speed still uses the actual yaw rate.
+            int direction = yaw < 0 ? SITH_ANIM_TURNLEFT : SITH_ANIM_TURNRIGHT;
+            if (yaw == 0 || direction != puppet->turnDirection)
+                puppet->turnMargin = 0;
+            puppet->turnDirection = direction;
+            anim = SITH_ANIM_STAND;
+            if (yaw != 0)
             {
-                anim = SITH_ANIM_TURNRIGHT;
-                if ( turnYaw <= turnThreshold )
-                    anim = SITH_ANIM_STAND;
-            }
-            else
-            {
-                anim = SITH_ANIM_TURNLEFT;
+                flex_t margin = puppet->turnMargin * 0.95 + (stdMath_Fabs(yaw) - threshold);
+                if (margin >= SITHPUPPET_TURN_MARGIN_DEG)
+                {
+                    margin = SITHPUPPET_TURN_MARGIN_DEG;
+                    anim = direction;
+                }
+                else if (margin <= -SITHPUPPET_TURN_MARGIN_DEG)
+                    margin = -SITHPUPPET_TURN_MARGIN_DEG;
+                else if (puppet->currentAnimation == direction)
+                    anim = direction;
+                puppet->turnMargin = margin;
             }
 #else
             if ( (((jkPlayer_currentTickIdx & 0xFF) + (pThing->idx & 0xFF)) & 3) != 0 )
@@ -625,6 +650,8 @@ LABEL_51:
     {
         v18->turnYawAccum = 0.0;
         v18->turnTimeAccum = 0.0;
+        v18->turnMargin = 0;
+        v18->turnDirection = 0;
     }
 #endif
     v18->currentAnimation = anim;
