@@ -50,7 +50,8 @@ stubs = r"""
 #include <stdio.h>
 #include <string.h>
 enum { SITH_SC_FALLING = 54 };
-static int sithNet_isMulti, sithNet_tickrate, jkDev_bTurbo, Main_bMotsCompat;
+static int sithNet_isMulti, sithNet_tickrate, jkDev_bTurbo;
+int32_t Main_bMotsCompat;
 static int jkPlayer_currentTickIdx, sithControl_physStepsThisFrame;
 static flex_t sithTime_g_fps, sithTime_g_frameTimeFlex, sithControl_turnAxisBank, mouseYaw;
 static flex_t sithControl_GetAxis(int id) { return mouseYaw; }
