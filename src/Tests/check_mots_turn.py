@@ -8,7 +8,8 @@ args.add_argument('--overlay', type=Path)
 cfg = args.parse_args()
 roots = [p/'src' for p in (cfg.overlay, cfg.engine) if p]
 src = next((r/'Devices/sithControl.c').read_text(encoding='utf8') for r in roots if (r/'Devices/sithControl.c').exists())
-fns=['sithControl_GetTurnAxisVelocity','sithControl_PlayerMovementMots','sithControl_FreeCam']
+cog = next((r/'Cog/sithCogFunctionThing.c').read_text(encoding='utf8') for r in roots if (r/'Cog/sithCogFunctionThing.c').exists())
+fns=['sithControl_BeginPlayerTurn','sithControl_WriteTurn','sithControl_ReleaseTurnRate','sithControl_GetTurnAxisVelocity','sithControl_PlayerMovementMots','sithControl_FreeCam']
 if 'sithControl_TakeTurn(' in src:
     fns.insert(0,'sithControl_TakeTurn')
 def fn(src,n):
@@ -28,6 +29,16 @@ pre=r"""
 #define SITH_SURFACE_WATER 0x20000u
 static flex_t sithControl_008d7f44;
 static flex_t axis;
+static flex_t sithControl_yawWritten;
+static SithThing *sithControl_turnPlayer, *sithPlayer_g_pLocalPlayerThing, *scriptTarget;
+static uint32_t sithControl_turnSignature;
+static int sithControl_ownsYaw, sithNet_isMulti;
+static rdVector3 scriptRate;
+#define sithCogExec_PopVector(c,v) (*(v)=scriptRate)
+#define sithCogExec_PopThing(c) scriptTarget
+#define rdVector_Copy3(a,b) (*(a)=*(b))
+#define COG_SHOULD_SYNC(c) 0
+#define sithThing_SyncThing(a,b) ((void)0)
 static int sithControl_008d7f4c,sithControl_008d7f50,sithControl_008d7f54,sithControl_008d7f58,sithControl_008d7f5c;
 int32_t Main_bMotsCompat=1;
 static int sithWeapon_controlOptions=4,g_debugmodeFlags=0,slide=0,veto=0;
@@ -61,6 +72,8 @@ static SithSurface surface;
 static void readTurn(int ground, float deg, float ratio, float seconds, int strafe){
   sithControl_008d7f44=ratio;
   sithControl_physStepsThisFrame=seconds>0 ? 1 : 0;
+  sithControl_BeginPlayerTurn(&player);
+  if(player.actorParams.flags & SITH_AF_CONTROLSDISABLED) return;
   axis=deg; slide=strafe;
   player.attachedSurface=&surface;
   player.attach_flags=ground?SITH_ATTACH_SURFACE:0;
@@ -74,6 +87,9 @@ static int errors;
 int main(void) {
     const float dt=DELTA_PHYSTICK_FPS, zoom=57.88f/90.f, wide=106.02f/90.f;
     player.type=SITH_THING_PLAYER;
+    player.moveType=SITH_MT_PHYSICS;
+    player.signature=11;
+    sithPlayer_g_pLocalPlayerThing=&player;
     player.actorParams.maxThrust=2;
     player.actorParams.maxRotVelocity=150;
     // The next read may be airborne, zoomed out, or already strafing.
@@ -129,8 +145,60 @@ int main(void) {
     keyYaw=.5;
     readTurn(1,0,zoom,dt,0);
     CLOSE(player.physicsParams.angularVelocity.y,75*zoom);
+    keyYaw=0;
+    for (int ground=0;ground<=1;ground++)
+    for (int strafe=0;strafe<=1;strafe++) {
+        readTurn(ground,1,wide,0,0);
+        player.actorParams.flags|=SITH_AF_CONTROLSDISABLED;
+        readTurn(ground,0,wide,dt,0);
+        player.actorParams.flags&=~SITH_AF_CONTROLSDISABLED;
+        readTurn(ground,0,wide,dt,0);
+        CLOSE(player.physicsParams.angularVelocity.y,0);
+        readTurn(ground,1,wide,0,0);
+        readTurn(ground,0,wide,dt,strafe);
+        CHECK(player.physicsParams.angularVelocity.y!=0);
+        player.actorParams.flags|=SITH_AF_CONTROLSDISABLED;
+        readTurn(ground,0,wide,dt,0);
+        CLOSE(player.physicsParams.angularVelocity.y,0);
+        player.actorParams.flags&=~SITH_AF_CONTROLSDISABLED;
+    }
+    // Changing the controlled actor also drops an old no-step turn.
+    readTurn(1,1,wide,0,0);
+    player.signature++;
+    readTurn(1,0,wide,dt,0);
+    CLOSE(player.physicsParams.angularVelocity.y,0);
+    SithThing other=player;
+    // The only case where the previous input still owns the rate is
+    // a script writing to a different target (i == 1).
+    for(int i=0;i<6;i++) {
+        readTurn(1,1,wide,dt,0);
+        flex_t written=player.physicsParams.angularVelocity.y;
+        if(i==0 || i==1) {
+            scriptTarget=i==0?&player:&other;
+            scriptRate.y=written;
+            sithCogFunctionThing_SetThingRotVel(NULL);
+        }
+        if(i==2) player.signature++;
+        if(i==3) player.physicsParams.angularVelocity.y=60;
+        if(i==4) sithNet_isMulti=1;
+        if(i==5) {
+            sithPlayer_g_pLocalPlayerThing=&other;
+            other.physicsParams.angularVelocity.y=written;
+            other.actorParams.flags|=SITH_AF_CONTROLSDISABLED;
+            sithControl_BeginPlayerTurn(&other);
+            CLOSE(other.physicsParams.angularVelocity.y,written);
+            sithPlayer_g_pLocalPlayerThing=&player;
+        }
+        player.actorParams.flags|=SITH_AF_CONTROLSDISABLED;
+        readTurn(1,0,wide,dt,0);
+        CLOSE(player.physicsParams.angularVelocity.y,i==1?0:i==3?60:written);
+        readTurn(1,0,wide,dt,0);
+        CLOSE(player.physicsParams.angularVelocity.y,i==1?0:i==3?60:written);
+        player.actorParams.flags&=~SITH_AF_CONTROLSDISABLED;
+        sithNet_isMulti=0;
+    }
     if (errors) return 1;
-    puts("MotS ground, airborne, zoom, strafe, veto and keyboard turns passed");
+    puts("MotS ground, airborne, zoom, strafe, veto, keyboard and control suspension passed");
     return 0;
 }
 """
@@ -138,7 +206,7 @@ int main(void) {
 with tempfile.TemporaryDirectory() as td:
     unit = Path(td)/'turn.c'
     binary = Path(td)/('turn.exe' if os.name=='nt' else 'turn')
-    unit.write_text('\n'.join([pre,*[fn(src,n) for n in fns],post]),encoding='utf8')
+    unit.write_text('\n'.join([pre,*[fn(src,n) for n in fns],fn(cog,'sithCogFunctionThing_SetThingRotVel'),post]),encoding='utf8')
     platform = ['-DWIN32','-DPLATFORM_MINGW'] if os.name=='nt' else ['-DLINUX','-DPLATFORM_POSIX']
     subprocess.run([cfg.cc,'-O2','-DSTDSOUND_NULL','-DQOL_IMPROVEMENTS',*platform,*['-I'+str(r) for r in roots],str(unit),'-o',str(binary),*([] if os.name=='nt' else ['-lm'])],check=True,timeout=30)
     sys.exit(subprocess.run([str(binary)],timeout=10).returncode)
