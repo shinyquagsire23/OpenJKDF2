@@ -64,6 +64,14 @@ static flex_t stdMath_Fabs(flex_t n) { return n < 0 ? -n : n; }
 static void rdMatrix_TransformVectorOrtho34(rdVector3* d, const rdVector3* v, const rdMatrix34* m) { *d = *v; }
 static void rdVector_Scale3Acc(rdVector3* v, flex_t f) { v->x *= f; v->y *= f; v->z *= f; }
 """
+# Replay unzoomed input with either version of the engine helper.
+turn = function(control, "sithControl_GetTurnAxisVelocity")
+if "sithControl_TakeTurn(" in turn:
+    turn = function(control, "sithControl_TakeTurn") + "\n" + turn
+    turn += "\nstatic flex_t replayTurn(void) { return sithControl_GetTurnAxisVelocity(1.0); }"
+else:
+    turn += "\nstatic flex_t replayTurn(void) { return sithControl_GetTurnAxisVelocity(); }"
+
 driver = r"""
 // A sustained rate at the threshold should keep an already selected turn.
 static int hold_turn(void) {
@@ -106,7 +114,7 @@ static int trial(int fps, int fixed, int poll, int speed, int jitter, int keyboa
         if (fixed) { timebank += dt; steps = (int)round(timebank * 150); timebank -= steps / 150.; }
         sithControl_physStepsThisFrame = fixed ? steps : -1;
         sithTime_g_fps = (flex_t)(1 / dt);
-        thing.physicsParams.angularVelocity.y = keyboard ? (flex_t)(sign * speed) : sithControl_GetTurnAxisVelocity();
+        thing.physicsParams.angularVelocity.y = keyboard ? (flex_t)(sign * speed) : replayTurn();
         sithTime_g_frameTimeFlex = (flex_t)(fixed ? 1./150 : dt);
         int expected = speed <= 50 || !sign ? SITH_ANIM_STAND : sign > 0 ? SITH_ANIM_TURNRIGHT : SITH_ANIM_TURNLEFT;
         for (int k = 0; k < steps; ++k) {
@@ -144,7 +152,7 @@ int main(void) {
 with tempfile.TemporaryDirectory() as td:
     temporary = Path(td)
     unit = temporary / ("turn.cpp" if args.fixed_point else "turn.c")
-    unit.write_text("\n".join([stubs, constants, function(control, "sithControl_GetTurnAxisVelocity"),
+    unit.write_text("\n".join([stubs, constants, turn,
                                function(puppet, "sithPuppet_UpdateThingMove"), driver]))
     binary = temporary / ("turn.exe" if os.name == "nt" else "turn")
     flags = ["-DWIN32", "-DPLATFORM_MINGW"] if os.name == "nt" else ["-DLINUX", "-DPLATFORM_POSIX"]
