@@ -2653,6 +2653,15 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
     //glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+// The desktop bloom and SSAO blur inputs use GL_LINEAR minification.
+// A texture bias in blur_f.glsl cannot select another level with that filter.
+#if defined(GL_VERSION_3_3) && !defined(GL_ES_VERSION_2_0) && !defined(GL_ES_VERSION_3_0) \
+    && !defined(ARCH_WASM) && !defined(__EMSCRIPTEN__) && !defined(TARGET_IOS) && !defined(TARGET_ANDROID)
+#define STD3D_BLUR_GEN_MIPS 0
+#else
+#define STD3D_BLUR_GEN_MIPS 1
+#endif
+
 // Added: resolve an offscreen sub-canvas FBO (albedo + emissive + optional bloom) into pFb->characterPreview
 // with premultiplied alpha so it can be composited cleanly onto any menu background.
 static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
@@ -2728,10 +2737,10 @@ static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur1, pFb->tex1, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur2, pFb->blur1.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur3, pFb->blur2.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur4, pFb->blur3.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
+        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur1, pFb->tex1, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
+        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur2, pFb->blur1.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
+        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur3, pFb->blur2.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
+        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur4, pFb->blur3.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
 
         float bloom_intensity = 1.0f;
         glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
@@ -2827,7 +2836,7 @@ void std3D_DrawSceneFbo()
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         
         std3D_DrawSimpleTex(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->tex2, std3D_pFb->tex3, tiledrand_texture, frameNum, 0.0, 0.0, 0);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->ssaoBlur2, std3D_pFb->ssaoBlur1.tex, 0, 0, 14.0, 3.0, 1.0 * rad_scale, 1);
+        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->ssaoBlur2, std3D_pFb->ssaoBlur1.tex, 0, 0, 14.0, 3.0, 1.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
 
         glBlendFunc(GL_SRC_ALPHA, GL_SRC_ALPHA);
         GLint gameplayFilter = jkPlayer_bNearestGameplay ? GL_NEAREST : GL_LINEAR;
@@ -2858,10 +2867,10 @@ void std3D_DrawSceneFbo()
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur1, std3D_pFb->tex1, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur2, std3D_pFb->blur1.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur3, std3D_pFb->blur2.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur4, std3D_pFb->blur3.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
+        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur1, std3D_pFb->tex1, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
+        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur2, std3D_pFb->blur1.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
+        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur3, std3D_pFb->blur2.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
+        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur4, std3D_pFb->blur3.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, STD3D_BLUR_GEN_MIPS);
 
         float bloom_intensity = 1.0;
         glBlendFunc(GL_SRC_ALPHA, GL_SRC_ALPHA);
@@ -2873,6 +2882,8 @@ void std3D_DrawSceneFbo()
     }
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
+
+#undef STD3D_BLUR_GEN_MIPS
 
 void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
 {
