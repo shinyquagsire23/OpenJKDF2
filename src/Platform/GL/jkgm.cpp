@@ -330,6 +330,10 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
     md5Update(&ctx, (uint8_t *)&width, sizeof(uint32_t));
     md5Update(&ctx, (uint8_t *)&height, sizeof(uint32_t));
 
+    // SDL pads narrow MAT rows. Only the logical pixels belong to the signature.
+    const size_t rowBytes = (size_t)width * (vbuf->format.format.is16bit ? 2 : 1);
+    const size_t pitch = vbuf->format.rowSize >= rowBytes ? vbuf->format.rowSize : rowBytes;
+
     if (!vbuf->format.format.is16bit)
     {
         // Use the appropriate scene colormap directly,
@@ -342,9 +346,10 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
         const uint8_t* pal_bytes =
             (const uint8_t*)colormap->colors;
 
-        for (int i = 0; i < width*height; i++)
+        for (uint32_t y = 0; y < height; ++y)
+        for (uint32_t x = 0; x < width; ++x)
         {
-            uint8_t val = image_8bpp[i];
+            uint8_t val = image_8bpp[y * pitch + x];
             uint8_t b = pal_bytes[val*3];
             uint8_t g = pal_bytes[(val*3)+1];
             uint8_t r = pal_bytes[(val*3)+2];
@@ -362,7 +367,8 @@ std::string jkgm_get_tex_hash(tVBuffer *vbuf, rdDDrawSurface *texture, rdMateria
     }
     else
     {
-        md5Update(&ctx, (uint8_t *)image_8bpp, width * height * sizeof(uint16_t));
+        for (uint32_t y = 0; y < height; ++y)
+            md5Update(&ctx, image_8bpp + y * pitch, rowBytes);
     }
     //
     md5Finalize(&ctx);
