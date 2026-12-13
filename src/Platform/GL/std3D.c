@@ -1082,6 +1082,25 @@ rdColormap* std3D_GetSceneColormap(void)
 // The high-water mark includes holes left by individual material releases.
 static size_t std3D_occupiedTextureSlots;
 
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
+static uint8_t std3D_pendingColormap[STD3D_MAX_TEXTURES];
+static int std3D_hasPendingColormap;
+
+// An indexed draw before palette setup can only use a provisional path
+// match or original pixels. Retry at a scene boundary, outside draw lists.
+static void std3D_RetryIndexedTextures(void)
+{
+    if (!std3D_hasPendingColormap || !jkPlayer_bEnableJkgm || !std3D_GetSceneColormap())
+        return;
+
+    for (size_t i = 0; i < std3D_loadedTexturesAmt; ++i)
+        if (std3D_pendingColormap[i])
+            std3D_PurgeTextureEntry((int)i);
+
+    std3D_hasPendingColormap = 0;
+}
+#endif
+
 size_t std3D_FindTextureCacheSlot(void)
 {
     if (std3D_loadedTexturesAmt < STD3D_MAX_TEXTURES)
@@ -1096,7 +1115,14 @@ size_t std3D_FindTextureCacheSlot(void)
 
 void std3D_StoreTextureCacheSlot(size_t slot, rdDDrawSurface* surface, uint32_t id, const tVBuffer* source)
 {
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
+    std3D_pendingColormap[slot] = jkPlayer_bEnableJkgm && !source->format.format.is16bit
+        && !std3D_GetSceneColormap();
+    if (std3D_pendingColormap[slot])
+        std3D_hasPendingColormap = 1;
+#else
     (void)source;
+#endif
     std3D_aLoadedSurfaces[slot] = surface;
     std3D_aLoadedTextures[slot] = id;
     if (slot == std3D_loadedTexturesAmt)
@@ -1196,6 +1222,8 @@ void std3D_PreloadIndexedWorldTextures(void)
     if (rdroid_bSoftwareRenderer)
         return;
 #endif
+
+    std3D_RetryIndexedTextures();
 
     // Measure precaching time independently.
     const uint64_t frequency = SDL_GetPerformanceFrequency();
@@ -1328,6 +1356,10 @@ int std3D_StartScene()
     glClearColor(0.0, 0.0, 0.0, std3D_pOffscreenCanvas ? 0.0 : 1.0);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
+    std3D_RetryIndexedTextures();
+#endif
+
     // Select the scene colormap before checking whether
     // it needs uploading, preserving offscreen rendering priority.
     rdColormap* colormap = std3D_GetSceneColormap();
@@ -4397,6 +4429,9 @@ static void std3D_ReleaseSurfaceTexture(GLuint texture_id)
 }
 
 void std3D_PurgeTextureEntry(int i) {
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
+    std3D_pendingColormap[i] = 0;
+#endif
     if (std3D_aLoadedTextures[i]) {
         std3D_ReleaseSurfaceTexture(std3D_aLoadedTextures[i]);
         std3D_aLoadedTextures[i] = 0;
