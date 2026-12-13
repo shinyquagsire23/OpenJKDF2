@@ -1079,6 +1079,39 @@ rdColormap* std3D_GetSceneColormap(void)
     return NULL;
 }
 
+// The high-water mark includes holes left by individual material releases.
+static size_t std3D_occupiedTextureSlots;
+
+size_t std3D_FindTextureCacheSlot(void)
+{
+    if (std3D_loadedTexturesAmt < STD3D_MAX_TEXTURES)
+        return std3D_loadedTexturesAmt;
+
+    for (size_t i = 0; i < STD3D_MAX_TEXTURES; ++i)
+        if (!std3D_aLoadedSurfaces[i] && !std3D_aLoadedTextures[i])
+            return i;
+
+    return STD3D_MAX_TEXTURES;
+}
+
+void std3D_StoreTextureCacheSlot(size_t slot, rdDDrawSurface* surface, uint32_t id, const tVBuffer* source)
+{
+    (void)source;
+    std3D_aLoadedSurfaces[slot] = surface;
+    std3D_aLoadedTextures[slot] = id;
+    if (slot == std3D_loadedTexturesAmt)
+        ++std3D_loadedTexturesAmt;
+    ++std3D_occupiedTextureSlots;
+}
+
+int std3D_CanPreloadTexture(void)
+{
+    // Leave room for one animated material on demand, including both
+    // alpha and opaque surfaces for each of four resident mip levels.
+    const size_t reserve = RDMATERIAL_MAX_TEXINFOS * 4u * 2u;
+    return std3D_occupiedTextureSlots + reserve < STD3D_MAX_TEXTURES;
+}
+
 // Full indexed texture precaching after world initialization.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
     && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
@@ -1126,8 +1159,7 @@ static int std3D_PreloadWorldMaterials(
                 if (pTex->alphaMats[mip].texture_loaded)
                     continue;
 
-                // Stop safely at the existing cache capacity.
-                if (std3D_loadedTexturesAmt >= STD3D_MAX_TEXTURES)
+                if (!std3D_CanPreloadTexture())
                     return 0;
 
                 // Use the normal material cache-loading path.
@@ -1189,15 +1221,6 @@ void std3D_PreloadIndexedWorldTextures(void)
         * 1000.0 / (double)frequency
         : 0.0;
 
-    // Count actual occupied surface-cache slots.
-    size_t occupied = 0;
-
-    for (size_t i = 0; i < std3D_loadedTexturesAmt; i++)
-    {
-        if (std3D_aLoadedSurfaces[i] != NULL)
-            occupied++;
-    }
-
     jk_printf(
         "JKGM PRECACHE: current=%u static=%u "
         "total=%u cache=%u/%u cacheSpan=%u "
@@ -1205,7 +1228,7 @@ void std3D_PreloadIndexedWorldTextures(void)
         (unsigned)currentUploaded,
         (unsigned)staticUploaded,
         (unsigned)(currentUploaded + staticUploaded),
-        (unsigned)occupied,
+        (unsigned)std3D_occupiedTextureSlots,
         (unsigned)STD3D_MAX_TEXTURES,
         (unsigned)std3D_loadedTexturesAmt,
         elapsed,
@@ -3463,6 +3486,7 @@ void std3D_UnloadAllTextures()
         glDeleteTextures(std3D_loadedTexturesAmt, std3D_aLoadedTextures);
     }
     std3D_loadedTexturesAmt = 0;
+    std3D_occupiedTextureSlots = 0;
 #else
     std3D_UpdateSettings();
 #endif
@@ -3548,16 +3572,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     if (!vbuf || !texture) return 1;
     if (texture->texture_loaded) return 1;
 
-    // Added: when the list is full, reuse a slot std3D_PurgeTextureEntry emptied. A material freed
-    // on its own (the character screen's model, each time you change skin) leaves a hole, and the
-    // count only goes back to 0 when a level loads, so going through a few hundred skins filled it.
-    size_t slot = std3D_loadedTexturesAmt;
-    if (slot >= STD3D_MAX_TEXTURES) {
-        for (slot = 0; slot < STD3D_MAX_TEXTURES; slot++) {
-            if (!std3D_aLoadedSurfaces[slot] && !std3D_aLoadedTextures[slot]) break;
-        }
-    }
-
+    const size_t slot = std3D_FindTextureCacheSlot();
     if (slot >= STD3D_MAX_TEXTURES) {
         stdPlatform_Printf("ERROR: Texture cache exhausted!! Ask ShinyQuagsire to increase the size.\n");
         return 1;
@@ -3723,9 +3738,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 
     
-    std3D_aLoadedSurfaces[slot] = texture;
-    std3D_aLoadedTextures[slot] = image_texture;
-    if (slot == std3D_loadedTexturesAmt) std3D_loadedTexturesAmt++;
+    std3D_StoreTextureCacheSlot(slot, texture, image_texture, vbuf);
     /*ext->surfacebuf = image_data;
     ext->surfacetex = image_texture;
     ext->surfacepaltex = pal_texture;*/
@@ -4435,6 +4448,7 @@ void std3D_PurgeTextureEntry(int i) {
     tex->texture_id = 0;
 
     std3D_aLoadedSurfaces[i] = NULL;
+    --std3D_occupiedTextureSlots;
 }
 
 void std3D_PurgeUIEntry(int i, int idx) {
@@ -4499,6 +4513,7 @@ void std3D_PurgeEntireTextureCache()
 
     if (Main_bHeadless) {
         std3D_loadedTexturesAmt = 0;
+        std3D_occupiedTextureSlots = 0;
         return;
     }
 
@@ -4513,6 +4528,7 @@ void std3D_PurgeEntireTextureCache()
         std3D_PurgeTextureEntry(i);
     }
     std3D_loadedTexturesAmt = 0;
+    std3D_occupiedTextureSlots = 0;
 }
 
 void std3D_InitializeViewport(rdRect *viewRect)

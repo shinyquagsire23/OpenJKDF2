@@ -54,9 +54,6 @@ extern "C" {
 #include <png.h>
 
 extern void* worldpal_data;
-extern rdDDrawSurface* std3D_aLoadedSurfaces[STD3D_MAX_TEXTURES];  // Changed: Match the renderer's texture cache capacity.
-extern GLuint std3D_aLoadedTextures[STD3D_MAX_TEXTURES];  // Changed: Match the renderer's texture cache capacity.
-extern size_t std3D_loadedTexturesAmt;
 extern int jkPlayer_enableTextureFilter;
 extern int jkPlayer_bEnableJkgm;
 extern int jkPlayer_bEnableTexturePrecache;
@@ -382,8 +379,9 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
     if (Main_bHeadless) return;
     if (texture && texture->texture_loaded) return;
 
-    // Also preload even if we have no jkgm stuff
-    if ((sithWorld_g_pCurrentWorld != NULL && jkPlayer_bEnableTexturePrecache) && jkgm_fastpath_disable && vbuf && texture) {
+    const bool preload = sithWorld_g_pCurrentWorld && jkPlayer_bEnableTexturePrecache
+        && (!jkPlayer_bEnableJkgm || std3D_CanPreloadTexture());
+    if (preload && jkgm_fastpath_disable && vbuf && texture) {
         std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
         return;
     }
@@ -413,7 +411,7 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
 
     // Also preload non-PNG textures
     if (texture->skip_jkgm) {
-        if (sithWorld_g_pCurrentWorld != NULL && jkPlayer_bEnableTexturePrecache) {
+        if (preload) {
             std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
         }
         return;
@@ -421,7 +419,7 @@ void jkgm_populate_shortcuts(tVBuffer *vbuf, rdDDrawSurface *texture, rdMaterial
 
     rdTexture *pRdTexture = &material->textures[cel];
 
-    if (sithWorld_g_pCurrentWorld != NULL && jkPlayer_bEnableTexturePrecache) {
+    if (preload) {
         if (!jkgm_std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0, material, pRdTexture, cel)) {
             std3D_AddToTextureCache(vbuf, texture, is_alpha_tex, 0);
         }
@@ -629,8 +627,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         return 0;
     }
 
-    // same limit as std3D_AddToTextureCache
-    if (std3D_loadedTexturesAmt >= STD3D_MAX_TEXTURES) {
+    const size_t slot = std3D_FindTextureCacheSlot();
+    if (slot >= STD3D_MAX_TEXTURES) {
         return 0;
     }
 
@@ -942,8 +940,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         texture->albedo_factor[3] = albedo_factor[3];
         texture->displacement_factor = displacement_factor;
 
-        std3D_aLoadedSurfaces[std3D_loadedTexturesAmt] = texture;
-        std3D_aLoadedTextures[std3D_loadedTexturesAmt++] = image_texture;
+        std3D_StoreTextureCacheSlot(slot, texture, image_texture, vbuf);
 
         texture->is_16bit = 1;
         texture->texture_loaded = 1;

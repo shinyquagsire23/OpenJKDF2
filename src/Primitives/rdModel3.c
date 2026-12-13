@@ -1971,6 +1971,8 @@ void rdModel3_PreloadMaterials(rdModel3 *pModel3) {
                 // Defer indexed JKGM precaching until the
                 // appropriate scene colormap is available.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
+                if (jkPlayer_bEnableJkgm && !std3D_CanPreloadTexture())
+                    return;
                 if (jkPlayer_bEnableJkgm
                     && !pTex->texture_struct[mip]->format.format.is16bit
                     && !std3D_GetSceneColormap())

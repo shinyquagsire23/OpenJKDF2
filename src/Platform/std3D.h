@@ -112,6 +112,9 @@ void std3D_PurgeEntireTextureCache();
 // Retrieve the colormap appropriate for the current scene.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM)
 rdColormap* std3D_GetSceneColormap(void);
+size_t std3D_FindTextureCacheSlot(void);
+void std3D_StoreTextureCacheSlot(size_t slot, rdDDrawSurface* surface, uint32_t id, const tVBuffer* source);
+int std3D_CanPreloadTexture(void);
 #endif
 // Full indexed texture precaching.
 #if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
