@@ -304,6 +304,31 @@ static void std3D_SetSceneDrawBuffers()
     glDrawBuffers(jkPlayer_enableSSAO ? 4 : 2, bufs);
 }
 
+#if STD3D_DESKTOP_POST_TARGETS
+static int std3D_compactPositionZ;
+
+static void std3D_configurePositionZ(void)
+{
+    // LadyEebs suggested reducing the position bandwidth. Keep the blended
+    // Z used by SSAO, which can differ from depth for translucent surfaces.
+    // Shader overrides can replace either end independently.
+    GLint writer = glGetUniformLocation(programDefault, "jkCompactPositionZ");
+    GLint reader = glGetUniformLocation(std3D_ssaoStage.program, "jkCompactPositionZ");
+    std3D_compactPositionZ = writer >= 0 && reader >= 0;
+    if (std3D_compactPositionZ)
+    {
+        GLint previous = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+        glUseProgram(programDefault);
+        glUniform1i(writer, 1);
+        glUseProgram(std3D_ssaoStage.program);
+        glUniform1i(reader, 1);
+        // Switching programs can finish deleting the old one during reinitialization.
+        glUseProgram(previous && glIsProgram((GLuint)previous) ? (GLuint)previous : 0);
+    }
+}
+#endif
+
 void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* pFb)
 {
     // Generate the framebuffer
@@ -350,7 +375,12 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
         // Set up our position fb texture
         glGenTextures(1, &pFb->tex2);
         glBindTexture(GL_TEXTURE_2D, pFb->tex2);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+#if STD3D_DESKTOP_POST_TARGETS
+        if (std3D_compactPositionZ && pFb != &std3D_offscreenFb)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, width, height, 0, GL_RED, GL_FLOAT, NULL);
+        else
+#endif
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -380,6 +410,16 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     
     // Bind it to our framebuffer fb
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFb->rbo);
+#if STD3D_DESKTOP_POST_TARGETS
+    // Both channels carry Z in compact mode. A driver requiring the full
+    // attachment can keep reading red without changing the other framebuffer.
+    if (std3D_compactPositionZ && pFb->tex2 && pFb != &std3D_offscreenFb &&
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        glBindTexture(GL_TEXTURE_2D, pFb->tex2);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+    }
+#endif
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
 
@@ -554,12 +594,6 @@ int init_resources()
     int32_t tex_w = 640, tex_h = 480;
     stdDisplay_GetPresentSize(&tex_w, &tex_h);
 
-    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[0]);
-    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[1]);
-
-    std3D_activeFb = 1;
-    std3D_pFb = &std3D_framebuffers[0];
-    
     if ((programDefault = std3D_loadProgram("shaders/default")) == 0) return false;
     if ((programMenu = std3D_loadProgram("shaders/menu")) == 0) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ui", &std3D_uiProgram)) return false;
@@ -567,6 +601,15 @@ int init_resources()
     if (!std3D_loadSimpleTexProgram("shaders/blur", &std3D_blurStage)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ssao", &std3D_ssaoStage)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ssao_mix", &std3D_ssaoMixStage)) return false;
+
+#if STD3D_DESKTOP_POST_TARGETS
+    std3D_configurePositionZ();
+#endif
+    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[0]);
+    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[1]);
+
+    std3D_activeFb = 1;
+    std3D_pFb = &std3D_framebuffers[0];
 
     // Attributes/uniforms
     attribute_coord3d = std3D_tryFindAttribute(programDefault, "coord3d");
