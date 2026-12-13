@@ -227,6 +227,22 @@ int std3D_bInitted = 0;
 rdColormap std3D_ui_colormap;
 int std3D_bReinitHudElements = 0;
 
+#if defined(GL_VERSION_3_3) && !defined(GL_ES_VERSION_2_0) && !defined(GL_ES_VERSION_3_0) \
+    && !defined(ARCH_WASM) && !defined(__EMSCRIPTEN__) && !defined(TARGET_IOS) && !defined(TARGET_ANDROID)
+#define STD3D_DESKTOP_POST_TARGETS 1
+#else
+#define STD3D_DESKTOP_POST_TARGETS 0
+#endif
+
+// Adapted from Trist's JKWeb framebuffer changes. The desktop postprocess
+// textures use GL_LINEAR or GL_NEAREST minification and only need level zero.
+static void std3D_initPostLevels(void)
+{
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, STD3D_DESKTOP_POST_TARGETS ? 0 : 1);
+    if (!STD3D_DESKTOP_POST_TARGETS)
+        glGenerateMipmap(GL_TEXTURE_2D);
+}
+
 void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermediateFbo* pFbo, int isFloat)
 {
     if (width < 1) width = 1;
@@ -254,20 +270,22 @@ void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermedi
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    std3D_initPostLevels();
     
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFbo->tex, 0);
 
-    // Set up our render buffer
-    glGenRenderbuffers(1, &pFbo->rbo);
-    glBindRenderbuffer(GL_RENDERBUFFER, pFbo->rbo);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    
-    // Bind it to our framebuffer fb
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFbo->rbo);
+    // Only bloom uses floating-point intermediates. Keep depth on the
+    // SSAO filters and resolved character preview, and retry if required.
+    if (!STD3D_DESKTOP_POST_TARGETS || !isFloat ||
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        glGenRenderbuffers(1, &pFbo->rbo);
+        glBindRenderbuffer(GL_RENDERBUFFER, pFbo->rbo);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFbo->rbo);
+    }
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -285,6 +303,31 @@ static void std3D_SetSceneDrawBuffers()
     static const GLenum bufs[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
     glDrawBuffers(jkPlayer_enableSSAO ? 4 : 2, bufs);
 }
+
+#if STD3D_DESKTOP_POST_TARGETS
+static int std3D_compactPositionZ;
+
+static void std3D_configurePositionZ(void)
+{
+    // LadyEebs suggested reducing the position bandwidth. Keep the blended
+    // Z used by SSAO, which can differ from depth for translucent surfaces.
+    // Shader overrides can replace either end independently.
+    GLint writer = glGetUniformLocation(programDefault, "jkCompactPositionZ");
+    GLint reader = glGetUniformLocation(std3D_ssaoStage.program, "jkCompactPositionZ");
+    std3D_compactPositionZ = writer >= 0 && reader >= 0;
+    if (std3D_compactPositionZ)
+    {
+        GLint previous = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &previous);
+        glUseProgram(programDefault);
+        glUniform1i(writer, 1);
+        glUseProgram(std3D_ssaoStage.program);
+        glUniform1i(reader, 1);
+        // Switching programs can finish deleting the old one during reinitialization.
+        glUseProgram(previous && glIsProgram((GLuint)previous) ? (GLuint)previous : 0);
+    }
+}
+#endif
 
 void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* pFb)
 {
@@ -320,36 +363,44 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    //glGenerateMipmap(GL_TEXTURE_2D);
+    std3D_initPostLevels();
     
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, pFb->tex1, 0);
 
-    // Set up our position fb texture
-    glGenTextures(1, &pFb->tex2);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex2);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    // StartScene rebuilds the gameplay buffers when SSAO is first enabled.
+    // The offscreen preview can survive that toggle, so keep its attachments.
+    if (!STD3D_DESKTOP_POST_TARGETS || jkPlayer_enableSSAO || pFb == &std3D_offscreenFb)
+    {
+        // Set up our position fb texture
+        glGenTextures(1, &pFb->tex2);
+        glBindTexture(GL_TEXTURE_2D, pFb->tex2);
+#if STD3D_DESKTOP_POST_TARGETS
+        if (std3D_compactPositionZ && pFb != &std3D_offscreenFb)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, width, height, 0, GL_RED, GL_FLOAT, NULL);
+        else
+#endif
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, pFb->tex2, 0);
+        // Attach fbTex to our currently bound framebuffer fb
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, pFb->tex2, 0);
 
-    // Set up our normal fb texture
-    glGenTextures(1, &pFb->tex3);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex3);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    
-    // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_TEXTURE_2D, pFb->tex3, 0);
+        // Set up our normal fb texture
+        glGenTextures(1, &pFb->tex3);
+        glBindTexture(GL_TEXTURE_2D, pFb->tex3);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+        // Attach fbTex to our currently bound framebuffer fb
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_TEXTURE_2D, pFb->tex3, 0);
+    }
 
     // Set up our render buffer
     glGenRenderbuffers(1, &pFb->rbo);
@@ -359,6 +410,16 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     
     // Bind it to our framebuffer fb
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFb->rbo);
+#if STD3D_DESKTOP_POST_TARGETS
+    // Both channels carry Z in compact mode. A driver requiring the full
+    // attachment can keep reading red without changing the other framebuffer.
+    if (std3D_compactPositionZ && pFb->tex2 && pFb != &std3D_offscreenFb &&
+        glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    {
+        glBindTexture(GL_TEXTURE_2D, pFb->tex2);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+    }
+#endif
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
 
@@ -533,12 +594,6 @@ int init_resources()
     int32_t tex_w = 640, tex_h = 480;
     stdDisplay_GetPresentSize(&tex_w, &tex_h);
 
-    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[0]);
-    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[1]);
-
-    std3D_activeFb = 1;
-    std3D_pFb = &std3D_framebuffers[0];
-    
     if ((programDefault = std3D_loadProgram("shaders/default")) == 0) return false;
     if ((programMenu = std3D_loadProgram("shaders/menu")) == 0) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ui", &std3D_uiProgram)) return false;
@@ -546,6 +601,15 @@ int init_resources()
     if (!std3D_loadSimpleTexProgram("shaders/blur", &std3D_blurStage)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ssao", &std3D_ssaoStage)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ssao_mix", &std3D_ssaoMixStage)) return false;
+
+#if STD3D_DESKTOP_POST_TARGETS
+    std3D_configurePositionZ();
+#endif
+    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[0]);
+    std3D_generateFramebuffer(tex_w, tex_h, &std3D_framebuffers[1]);
+
+    std3D_activeFb = 1;
+    std3D_pFb = &std3D_framebuffers[0];
 
     // Attributes/uniforms
     attribute_coord3d = std3D_tryFindAttribute(programDefault, "coord3d");

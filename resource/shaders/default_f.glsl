@@ -48,6 +48,7 @@ vec4 impl_textureGather(sampler2D tex, vec2 uv)
 #define D3DBLEND_SRCALPHA        (5)
 #define D3DBLEND_INVSRCALPHA     (6)
 
+uniform bool jkCompactPositionZ;
 uniform sampler2D tex;
 uniform sampler2D texEmiss;
 uniform sampler2D worldPalette;
@@ -253,7 +254,9 @@ vec4 bilinear_paletted_light(float index)
 void main(void)
 {
     float originalZ = gl_FragCoord.z / gl_FragCoord.w;
-    vec3 adjusted_coords = vec3(f_coord.x/iResolution.x, f_coord.y/iResolution.y, originalZ);
+    // An older engine leaves the uniform false. Keep blue and blend alpha intact.
+    float posX = jkCompactPositionZ ? originalZ : f_coord.x/iResolution.x;
+    vec3 adjusted_coords = vec3(posX, f_coord.y/iResolution.y, originalZ);
     vec3 adjusted_coords_norms = vec3(gl_FragCoord.x/iResolution.x, gl_FragCoord.y/iResolution.y, 1.0/gl_FragCoord.z);
     vec3 adjusted_coords_parallax = vec3(adjusted_coords_norms.x - 0.5, adjusted_coords_norms.y - 0.5, gl_FragCoord.z);
     vec3 face_normals = normals(adjusted_coords_norms);
