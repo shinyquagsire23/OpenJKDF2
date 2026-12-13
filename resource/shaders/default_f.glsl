@@ -492,7 +492,7 @@ fragColorEmiss = finalEmiss;
 
     fragColorPos = vec4(adjusted_coords.x, adjusted_coords.y, adjusted_coords.z, should_write_normals);
     fragColorNormal = vec4(face_normals, should_write_normals);
-    // No gl_FragDepth here: it only wrote back gl_FragCoord.z, the depth the GPU already
-    // had, and writing depth from a shader turns off the early depth test, so every
-    // hidden pixel ran this whole shader.
+    // The fixed-function depth is already gl_FragCoord.z. Leaving gl_FragDepth
+    // unwritten avoids a redundant write. Discard can still limit early depth
+    // testing, so early rejection is not guaranteed.
 }
