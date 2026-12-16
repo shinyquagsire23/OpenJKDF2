@@ -1,4 +1,5 @@
 uniform sampler2D tex;
+uniform sampler2D tex2;
 uniform vec2 iResolution;
 uniform float param1;
 uniform float param2;
@@ -15,7 +16,7 @@ void main(void)
     vec4 blend = vec4(param2, param2, param2, param1);
 
     fragColor = sampled_color * vertex_color * blend;
-    fragColor.rgb = pow(fragColor.rgb, vec3(1.0/param3));
+    fragColor.rgb += texture(tex2, f_uv).rgb;
+    fragColor.rgb = pow(max(fragColor.rgb, vec3(0.0)), vec3(1.0 / param3));
     fragColor.rgba = clamp(fragColor.rgba, 0.0, 1.0);
-    //fragColor = vec4(0.0, 0.0, 0.0, 1.0);
 }

@@ -1,4 +1,5 @@
 uniform sampler2D tex;
+uniform sampler2D tex2;
 uniform vec2 iResolution;
 uniform float param1;
 uniform float param2;
@@ -10,37 +11,33 @@ out vec4 fragColor;
 
 void main(void)
 {
-    float Pi = 6.28318530718; // Pi*2
-    
-    // GAUSSIAN BLUR SETTINGS {{{
-    float Directions = param1; // BLUR DIRECTIONS (Default 16.0 - More is better but slower)
-    float Quality = param2; // BLUR QUALITY (Default 4.0 - More is better but slower)
-    float Size = param3; // BLUR SIZE (Radius)
-    // GAUSSIAN BLUR SETTINGS }}}
-   
-    vec2 Radius = Size/iResolution.xy;
-    
-    // Pixel colour
-    vec4 Color = texture(tex, f_uv, 1.0);
-    
-    // Blur calculations
-    int nDirections = int(Directions + 0.5);
-    int nQuality = int(Quality + 0.5);
-    for (int di = 0; di < nDirections; di++)
+    // Mode 1 (param1 < 0.0): unclamped weighted upsample-combine (tex * param2 + tex2 * param3).
+    if (param1 < 0.0)
     {
-        float d = float(di) * Pi / Directions;
-        for (int qi = 1; qi <= nQuality; qi++)
-        {
-            float i = float(qi) / Quality;
-            Color += texture( tex, f_uv+vec2(cos(d),sin(d))*Radius*i, 1.0);     
-        }
+        fragColor = texture(tex, f_uv) * param2 + texture(tex2, f_uv) * param3;
+        return;
     }
-    
-    // Output to screen
-    Color /= Quality * Directions;// - (Directions == 16.0 ? 15.0 : 0.0); // HACK
 
-    fragColor = Color;
-    //fragColor.a = 1.0;
+    // Mode 2 (param1 == 0.0 && param2 == 0.0): 5-tap 4x4 tent downsample to prevent sub-pixel shimmer.
+    if (param1 == 0.0 && param2 == 0.0)
+    {
+        vec2 d = 0.5 / iResolution.xy;
+        vec4 c = texture(tex, f_uv) * 0.5;
+        c += texture(tex, f_uv + vec2(-d.x, -d.y)) * 0.125;
+        c += texture(tex, f_uv + vec2( d.x, -d.y)) * 0.125;
+        c += texture(tex, f_uv + vec2(-d.x,  d.y)) * 0.125;
+        c += texture(tex, f_uv + vec2( d.x,  d.y)) * 0.125;
+        fragColor = c * param3;
+        return;
+    }
 
-    //fragColor = vec4(1.0, 1.0, 0.0, 0.5);
+    // Mode 3: Bilinear-optimized 9-tap separable 1D Gaussian (5 linear fetches), scaled by param3.
+    vec2 stepUv = vec2(param1, param2) / iResolution.xy;
+    vec2 off1 = stepUv * 1.3846153846;
+    vec2 off2 = stepUv * 3.2307692308;
+
+    vec4 c = texture(tex, f_uv) * 0.2270270270;
+    c += (texture(tex, f_uv + off1) + texture(tex, f_uv - off1)) * 0.3162162162;
+    c += (texture(tex, f_uv + off2) + texture(tex, f_uv - off2)) * 0.0702702703;
+    fragColor = c * param3;
 }

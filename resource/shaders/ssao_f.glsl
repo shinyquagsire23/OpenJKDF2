@@ -26,80 +26,86 @@ float frand(void) { return float(rand())/32767.0; }
 // --------------------------------------
 int hash( int n ) { n=(n<<13)^n; return n*(n*n*15731+789221)+1376312589; }
 
-// Color curve stuff idk
+// Color curve stuff
 float gamma = 0.35;
-float Cubic (float value) {
-    
-    // Possibly slightly faster calculation
-    // when compared to Sigmoid
-    
+float Cubic(float value)
+{
     if (value < 0.5)
     {
-        return value * value * value * value * value * 16.0; 
+        return value * value * value * value * value * 16.0;
     }
-    
+
     value -= 1.0;
-    
+
     return value * value * value * value * value * 16.0 + 1.0;
 }
 
 vec3 hemisphereVolumeRandPoint()
 {
-    vec3 p = vec3(frand() * 2.0 - 1.0,frand() * 2.0 - 1.0,frand());
-
+    vec3 p = vec3(frand() * 2.0 - 1.0, frand() * 2.0 - 1.0, frand());
     return normalize(p);
+}
+
+// Reconstruct originalZ = gl_FragCoord.z / gl_FragCoord.w from hardware depth d in [0, 1].
+// default_v.glsl maps perspective coord3d.z in [0, 1) to z_ndc = coord3d.z - 1.0 in [-1, 0),
+// so window-space depth is d = 0.5 * coord3d.z < 0.5 and gl_FragCoord.w = 1.0 - 2.0 * d.
+float reconstructOriginalZ(float rawDepth)
+{
+    if (rawDepth >= 0.5)
+    {
+        return 1e6;
+    }
+    return rawDepth / max(1.0 - 2.0 * rawDepth, 1e-6);
 }
 
 float depth(vec2 coord)
 {
-    vec2 uv = coord*vec2(iResolution.y/iResolution.x,1.0);
-    return texture(tex, uv).z;
+    vec2 uv = coord * vec2(iResolution.y / iResolution.x, 1.0);
+    return reconstructOriginalZ(texture(tex, uv).r);
 }
 
-float SSAO(vec2 coord)
+float SSAO(vec2 coord, float cd)
 {
-    float cd = depth(coord);
-    float screenRadius = 0.5 * (AOradius / cd) / 0.53135;
+    float screenRadius = 0.5 * (AOradius / max(cd, 1e-4)) / 0.53135;
     float li = 0.0;
     float count = 0.0;
-    vec2 fragCoord = f_uv*iResolution.xy;
+    vec2 fragCoord = f_uv * iResolution.xy;
 
-    vec3 normal = texture(tex2, f_uv).rgb;
-    normal *= vec3(1.0, 1.0, -1.0);
-    normal = normalize(normal);
+    // Decode packed view-space XY normal from RG8 and reconstruct hemisphere Z.
+    vec2 nxy = texture(tex2, f_uv).rg * 2.0 - 1.0;
+    vec3 normal = normalize(vec3(nxy, -sqrt(max(1e-4, 1.0 - dot(nxy, nxy)))));
 
-    vec3 rvec = texture(tex3, (f_uv*iResolution.xy) / vec2(4.0)).rgb;
+    vec3 rvec = texture(tex3, fragCoord / vec2(4.0)).rgb;
 
     vec3 tangent = normalize(rvec - normal * dot(rvec, normal));
     vec3 bitangent = cross(normal, tangent);
     mat3 tbn = mat3(tangent, bitangent, normal);
 
-    vec3 kernels[128];
-    for (int i = 0; i < int(Samples); i++)
+    vec3 kernels[8];
+    for (int i = 0; i < 8; i++)
     {
-        kernels[i] = hemisphereVolumeRandPoint();// * frand();
+        kernels[i] = hemisphereVolumeRandPoint();
 
         // Sample points should concentrate near the center of the hemisphere
         float scale = float(i) / Samples;
-        scale = mix(0.1f, 1.0f, scale * scale);
+        scale = mix(0.1, 1.0, scale * scale);
         kernels[i] *= scale;
     }
 
     ivec2 q = ivec2(fragCoord);
-    srand( hash(q.x+hash(q.y+hash(1117 * int(param1)))));
+    srand(hash(q.x + hash(q.y + hash(1117 * int(param1)))));
 
-    for(float i=0.0; i<Samples; i++)
+    for (int i = 0; i < 8; i++)
     {
-        vec3 p = kernels[int(i)];
-
-        p *= frand();
+        vec3 p = kernels[i] * frand();
 
         // Rotate the hemisphere
         p = tbn * p;
 
         vec2 sp = vec2(coord.x + p.x * screenRadius, coord.y + p.y * screenRadius);
         float d = depth(sp);
-        float at = pow(length(p)-1.0, 2.0);
+        float dm1 = length(p) - 1.0;
+        float at = dm1 * dm1;
         li += step(cd + p.z * AOradius, d) * at;
         count += at;
     }
@@ -108,28 +114,25 @@ float SSAO(vec2 coord)
 
 void main(void)
 {
-    vec2 fragCoord = f_uv*iResolution.xy;
+    float rawDepth = texture(tex, f_uv).r;
+    if (rawDepth >= 0.5)
+    {
+        // Untouched/cleared depth: unoccluded (1.0). When param2 == 1.0 (POV weapon overlay pass),
+        // alpha 0.0 preserves the already-computed world SSAO outside the weapon silhouette.
+        fragColor = vec4(1.0, 1.0, 1.0, 1.0 - param2);
+        return;
+    }
 
-    // init random seed
-    //ivec2 q = ivec2(fragCoord);
-    srand( hash(1117 * int(param1)));
+    vec2 fragCoord = f_uv * iResolution.xy;
+    srand(hash(1117 * int(param1)));
 
-    // coordinate
-    vec2 uv = fragCoord/(iResolution.xy);
-    vec2 coord = fragCoord/(iResolution.y);
+    vec2 coord = fragCoord / iResolution.y;
+    float d = reconstructOriginalZ(rawDepth);
+    float ao = 0.7 * SSAO(coord, d);
+    float color = mix(1.0, ao, 1.0 - smoothstep(0.0, 0.99, d * d / 1e9));
 
-    vec4 sampled_color = vec4(1.0, 1.0, 1.0, 1.0);
-    float d = depth(coord);
-    vec3 ao = vec3(0.7) * SSAO(coord);
-    vec3 color = mix(sampled_color.rgb, ao, 1.0 - smoothstep(0.0, 0.99, d*d/1e9));
-    //color = mix(color, sampled_color.rgb, 1.0 - smoothstep(0.0, 0.1, d*d/15));
-    
-    // Color curve stuff, idk
-    //color = pow(color,vec3(1.0/2.2)); // gamma
-    color = vec3(Cubic(color.r),Cubic(color.g),Cubic(color.b));
-    color = pow(color, vec3(gamma));
+    color = Cubic(color);
+    color = pow(max(color, 0.0), gamma);
 
-    //vec3 normal = texture(tex2, f_uv).rgb;
-    //fragColor = vec4(normal, 1.0);
-    fragColor = vec4(color, 1.0);
+    fragColor = vec4(color, color, color, 1.0);
 }

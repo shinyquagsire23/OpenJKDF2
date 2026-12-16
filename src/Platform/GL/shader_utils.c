@@ -57,7 +57,7 @@ void print_log(GLuint object) {
 	free(log);
 }
 
-GLuint load_shader_file(const char* filepath, GLenum type)
+GLuint load_shader_file_ext(const char* filepath, GLenum type, const char* extra_defines)
 {
     char* shader_contents = stdEmbeddedRes_Load(filepath, NULL);
 
@@ -70,21 +70,26 @@ GLuint load_shader_file(const char* filepath, GLenum type)
         else
 #endif
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Error", errtmp, NULL);
-        return -1;
+        return 0;
     }
     
     stdPlatform_Printf("std3D: Parse shader `%s`\n", filepath);
     
-    GLuint ret = create_shader(shader_contents, type);
+    GLuint ret = create_shader_ext(shader_contents, type, extra_defines);
     free(shader_contents);
     
     return ret;
 }
 
+GLuint load_shader_file(const char* filepath, GLenum type)
+{
+    return load_shader_file_ext(filepath, type, NULL);
+}
+
 /**
  * Compile the shader from file 'filename', with error handling
  */
-GLuint create_shader(const char* shader, GLenum type) {
+GLuint create_shader_ext(const char* shader, GLenum type, const char* extra_defines) {
 	const GLchar* source = (const GLchar*)shader;
 	GLuint res = glCreateShader(type);
 
@@ -153,10 +158,11 @@ GLuint create_shader(const char* shader, GLenum type) {
 		version,
 		extensions,
 		defines,
+		extra_defines ? extra_defines : "",
 		precision,
 		source
 	};
-	glShaderSource(res, 5, sources, NULL);
+	glShaderSource(res, 6, sources, NULL);
 	
 	glCompileShader(res);
 	GLint compile_ok = GL_FALSE;
@@ -168,5 +174,9 @@ GLuint create_shader(const char* shader, GLenum type) {
 	}
 	
 	return res;
+}
+
+GLuint create_shader(const char* shader, GLenum type) {
+	return create_shader_ext(shader, type, NULL);
 }
 #endif // LINUX

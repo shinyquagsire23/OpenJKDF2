@@ -1065,6 +1065,7 @@ typedef struct rdDDrawSurface
     void* displacement_data;
     void* pDataDepthConverted;
     int32_t skip_jkgm;
+    int32_t has_alpha;
     jkgm_cache_entry_t* cache_entry;
 #endif
 } rdDDrawSurface;
