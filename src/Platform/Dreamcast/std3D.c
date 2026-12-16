@@ -1087,9 +1087,10 @@ uint32_t std3D_SyncVBuffer(tVBuffer* pVBuf) { (void)pVBuf; return 0; }
 void std3D_ReleaseVBuffer(tVBuffer* pVBuf) { (void)pVBuf; }
 int std3D_HasOffscreenCanvas(void) { return 0; }
 void std3D_SetOffscreenCanvas(rdCanvas* pCanvas) { (void)pCanvas; }
-void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+int std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
 {
     (void)pDst; (void)pSrc; (void)dstX; (void)dstY; (void)pSrcRect;
+    return 0;
 }
 void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
 {

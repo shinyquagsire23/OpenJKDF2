@@ -863,92 +863,101 @@ void std3D_DrawMenu()
 
     const uint32_t srcPitch = Video_menuBuffer.format.rowSize;
 
-    // (Re)allocate the CPU scratch buffer and GL texture when dimensions change.
-    int bResized = 0;
-    if (std3D_menuTexW != srcW || std3D_menuTexH != srcH || !std3D_menuTexId)
-    {
-        if (std3D_pMenuRGB) free(std3D_pMenuRGB);
-        std3D_pMenuRGB = (uint8_t*)malloc((size_t)srcW * srcH * 4);
-        std3D_menuTexW = srcW;
-        std3D_menuTexH = srcH;
+    int skipEmptyMenuBuffer = 0;
+#ifdef NO_JK_MMAP
+    if (Video_menuBuffer.usageFlags & STDVBUFFER_USAGE_ALL_ZERO)
+        skipEmptyMenuBuffer = 1;
+#endif
 
-        if (!std3D_menuTexId)
-            glGenTextures(1, &std3D_menuTexId);
-        glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
-        // Nearest keeps the color-key edges crisp (no alpha fringing at the
-        // transparent border, matching the modern shader's per-texel discard).
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, srcW, srcH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-        std3D_bMenuPalValid = 0;
-        bResized = 1;
-    }
-    if (!std3D_pMenuRGB) return;
-
-    int bPalChanged = (!std3D_bMenuPalValid ||
-                       memcmp(std3D_menuPalCache, stdDisplay_masterPalette, sizeof(std3D_menuPalCache)) != 0);
-    if (bPalChanged)
+    if (!skipEmptyMenuBuffer)
     {
-        memcpy(std3D_menuPalCache, stdDisplay_masterPalette, sizeof(std3D_menuPalCache));
-        std3D_bMenuPalValid = 1;
-    }
-
-    int y0 = 0;
-    int y1 = 0;
-    if (bResized || bPalChanged)
-    {
-        y0 = 0;
-        y1 = srcH;
-    }
-    else if (Video_menuBuffer.bDirty || Video_menuBuffer.dirtyGen != Video_menuBuffer.gpuSyncedGen)
-    {
-        if (Video_menuBuffer.bDirty && Video_menuBuffer.dirtyRect.height > 0)
+        // (Re)allocate the CPU scratch buffer and GL texture when dimensions change.
+        int bResized = 0;
+        if (std3D_menuTexW != srcW || std3D_menuTexH != srcH || !std3D_menuTexId)
         {
-            y0 = Video_menuBuffer.dirtyRect.y;
-            y1 = y0 + Video_menuBuffer.dirtyRect.height;
-            if (y0 < 0) y0 = 0;
-            if (y1 > srcH) y1 = srcH;
+            if (std3D_pMenuRGB) free(std3D_pMenuRGB);
+            std3D_pMenuRGB = (uint8_t*)malloc((size_t)srcW * srcH * 4);
+            std3D_menuTexW = srcW;
+            std3D_menuTexH = srcH;
+
+            if (!std3D_menuTexId)
+                glGenTextures(1, &std3D_menuTexId);
+            glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
+            // Nearest keeps the color-key edges crisp (no alpha fringing at the
+            // transparent border, matching the modern shader's per-texel discard).
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, srcW, srcH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            std3D_bMenuPalValid = 0;
+            bResized = 1;
         }
-        else
+        if (!std3D_pMenuRGB) return;
+
+        int bPalChanged = (!std3D_bMenuPalValid ||
+                           memcmp(std3D_menuPalCache, stdDisplay_masterPalette, sizeof(std3D_menuPalCache)) != 0);
+        if (bPalChanged)
+        {
+            memcpy(std3D_menuPalCache, stdDisplay_masterPalette, sizeof(std3D_menuPalCache));
+            std3D_bMenuPalValid = 1;
+        }
+
+        int y0 = 0;
+        int y1 = 0;
+        if (bResized || bPalChanged)
         {
             y0 = 0;
             y1 = srcH;
         }
-    }
-
-    glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
-    if (y1 > y0)
-    {
-        // Expand only dirty 8-bit rows through the display palette into RGBA8888;
-        // index 0 -> fully transparent (matches menu_f.glsl's `if (index == 0) discard`).
-        for (int y = y0; y < y1; ++y)
+        else if (Video_menuBuffer.bDirty || Video_menuBuffer.dirtyGen != Video_menuBuffer.gpuSyncedGen)
         {
-            const uint8_t* pRow = pSrc + (size_t)y * srcPitch;
-            uint8_t* pDst = std3D_pMenuRGB + (size_t)y * srcW * 4;
-            for (int x = 0; x < srcW; ++x)
+            if (Video_menuBuffer.bDirty && Video_menuBuffer.dirtyRect.height > 0)
             {
-                uint8_t idx = pRow[x];
-                if (idx == 0)
-                {
-                    *pDst++ = 0; *pDst++ = 0; *pDst++ = 0; *pDst++ = 0;
-                }
-                else
-                {
-                    const rdColor24* pCol = &stdDisplay_masterPalette[idx];
-                    *pDst++ = pCol->r;
-                    *pDst++ = pCol->g;
-                    *pDst++ = pCol->b;
-                    *pDst++ = 255;
-                }
+                y0 = Video_menuBuffer.dirtyRect.y;
+                y1 = y0 + Video_menuBuffer.dirtyRect.height;
+                if (y0 < 0) y0 = 0;
+                if (y1 > srcH) y1 = srcH;
+            }
+            else
+            {
+                y0 = 0;
+                y1 = srcH;
             }
         }
 
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, srcW, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, std3D_pMenuRGB + (size_t)y0 * srcW * 4);
-        stdDisplay_VBufferClearDirty(&Video_menuBuffer);
+        glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
+        if (y1 > y0)
+        {
+            // Expand only dirty 8-bit rows through the display palette into RGBA8888;
+            // index 0 -> fully transparent (matches menu_f.glsl's `if (index == 0) discard`).
+            for (int y = y0; y < y1; ++y)
+            {
+                const uint8_t* pRow = pSrc + (size_t)y * srcPitch;
+                uint8_t* pDst = std3D_pMenuRGB + (size_t)y * srcW * 4;
+                for (int x = 0; x < srcW; ++x)
+                {
+                    uint8_t idx = pRow[x];
+                    if (idx == 0)
+                    {
+                        *pDst++ = 0; *pDst++ = 0; *pDst++ = 0; *pDst++ = 0;
+                    }
+                    else
+                    {
+                        const rdColor24* pCol = &stdDisplay_masterPalette[idx];
+                        *pDst++ = pCol->r;
+                        *pDst++ = pCol->g;
+                        *pDst++ = pCol->b;
+                        *pDst++ = 255;
+                    }
+                }
+            }
+
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, y0, srcW, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, std3D_pMenuRGB + (size_t)y0 * srcW * 4);
+            stdDisplay_VBufferClearDirty(&Video_menuBuffer);
+        }
     }
 
     // Query the active drawable present size from stdDisplay.
@@ -981,29 +990,38 @@ void std3D_DrawMenu()
     glEnable(GL_TEXTURE_2D);
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
-    // 1. Optional HD PNG menu background + opaque panel backing rects
+    // 1. Optional HD PNG menu background + opaque panel backing rects (no-op for stock assets)
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_ALPHA_TEST);
-    GLuint lastRgbaTex = (GLuint)~0u;
-    jkGuiRend_EmitMenuBackground(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+    if (jkGuiRend_HasVisiblePngMenuBg())
+    {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_ALPHA_TEST);
+        GLuint lastRgbaTex = (GLuint)~0u;
+        jkGuiRend_EmitMenuBackground(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+    }
 #endif
 
     // 2. 8-bit paletted Video_menuBuffer layer (menus, cutscenes, or in-game HUD)
-    glDisable(GL_BLEND);
-    glEnable(GL_ALPHA_TEST);
-    glAlphaFunc(GL_GREATER, 0.5f); // discard transparent (index-0) texels
-    glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
-    Video_EmitMenuOrHudSubrects(dw, dh, 0, 0, std3D_MenuSubrectEmitCb, NULL);
+    if (!skipEmptyMenuBuffer && std3D_menuTexId)
+    {
+        glDisable(GL_BLEND);
+        glEnable(GL_ALPHA_TEST);
+        glAlphaFunc(GL_GREATER, 0.5f); // discard transparent (index-0) texels
+        glBindTexture(GL_TEXTURE_2D, std3D_menuTexId);
+        Video_EmitMenuOrHudSubrects(dw, dh, 0, 0, std3D_MenuSubrectEmitCb, NULL);
+    }
 
-    // 3. Retained HD PNG menu font glyphs
+    // 3. Retained HD PNG menu font glyphs (no-op for stock assets)
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glDisable(GL_ALPHA_TEST);
-    lastRgbaTex = (GLuint)~0u;
-    jkGuiRend_EmitPngFontGlyphs(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+    if (jkGuiRend_HasVisiblePngFontGlyphs())
+    {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_ALPHA_TEST);
+        GLuint lastRgbaTex = (GLuint)~0u;
+        jkGuiRend_EmitPngFontGlyphs(dw, dh, std3D_EmitMenuRgbaQuadCb, &lastRgbaTex);
+    }
 #endif
 
     // Composite the accumulated HUD/UI overlay on top of the menu/scene.
@@ -1080,9 +1098,10 @@ const std3DCaps* std3D_GetCaps(void)
 
 int std3D_HasOffscreenCanvas(void) { return std3D_GetCaps()->bHasOffscreenFbo; }
 void std3D_SetOffscreenCanvas(rdCanvas* pCanvas) { (void)pCanvas; }
-void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+int std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
 {
     (void)pDst; (void)pSrc; (void)dstX; (void)dstY; (void)pSrcRect;
+    return 0;
 }
 void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
 {

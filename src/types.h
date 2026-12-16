@@ -1200,6 +1200,7 @@ typedef struct tVBuffer
 
 // Added: tVBuffer GPU/offscreen usage flags
 #define STDVBUFFER_USAGE_OFFSCREEN_3D (1u << 0)
+#define STDVBUFFER_USAGE_ALL_ZERO     (1u << 1)
 
 typedef struct rdColor24
 {

@@ -162,7 +162,7 @@ void std3D_ReleaseVBuffer(tVBuffer* pVBuf);
 // Added: Offscreen 3D rdCanvas / tVBuffer compositing hooks
 int std3D_HasOffscreenCanvas(void);
 void std3D_SetOffscreenCanvas(rdCanvas* pCanvas);
-void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect);
+int std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect);
 void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect);
 
 // Added: Upload/cache optional RGBA8 PNG attachment on stdBitmap

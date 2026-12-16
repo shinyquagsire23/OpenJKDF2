@@ -438,27 +438,19 @@ void jkHud_Draw()
 #endif
 
     if (Main_bNoHUD) {
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferUnlock(Video_pCanvas->pVBuffer);
-#endif
         return;
     }
 
     v4 = sithWorld_g_pCurrentWorld->pLocalPlayer;
-    if ( Video_modeStruct.b3DAccel )
-        stdDisplay_VBufferLock(Video_pMenuBuffer);
 
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferLock(pOverlayBuffer);
-#endif
-
-    sithOverlayMap_Draw(pOverlayCanvas);
-    if ( Video_modeStruct.b3DAccel )
-        stdDisplay_VBufferUnlock(Video_pMenuBuffer);
-
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferLock(Video_pCanvas->pVBuffer);
-#endif
+    if (sithOverlayMap_bMapVisible)
+    {
+        if (Video_modeStruct.b3DAccel)
+            stdDisplay_VBufferLock(pOverlayBuffer);
+        sithOverlayMap_Draw(pOverlayCanvas);
+        if (Video_modeStruct.b3DAccel)
+            stdDisplay_VBufferUnlock(pOverlayBuffer);
+    }
 
     if ( v4->type == SITH_THING_PLAYER && !(sithNet_isServer && jkGuiNetHost_bIsDedicated) )
     {
@@ -1014,27 +1006,17 @@ void jkHud_DrawGPU()
 #endif
 
     if (Main_bNoHUD) {
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferUnlock(Video_pCanvas->pVBuffer);
-#endif
         return;
     }
 
     v4 = sithWorld_g_pCurrentWorld->pLocalPlayer;
-    if ( Video_modeStruct.b3DAccel )
-        stdDisplay_VBufferLock(Video_pMenuBuffer);
 
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferLock(pOverlayBuffer);
-#endif
-
-    sithOverlayMap_Draw(pOverlayCanvas);
-    if ( Video_modeStruct.b3DAccel )
-        stdDisplay_VBufferUnlock(Video_pMenuBuffer);
-
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferLock(Video_pCanvas->pVBuffer);
-#endif
+    if (sithOverlayMap_bMapVisible)
+    {
+        stdDisplay_VBufferLock(pOverlayBuffer);
+        sithOverlayMap_Draw(pOverlayCanvas);
+        stdDisplay_VBufferUnlock(pOverlayBuffer);
+    }
 
     // The rendering for GPU is kind of inverted from how the original does it.
     // The original blits onto the left/right statuses, then blits those to the screen.
@@ -1523,11 +1505,6 @@ LABEL_116:
         }
 #endif
     }
-
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferUnlock(Video_pCanvasOverlayMap->pVBuffer);
-    stdDisplay_VBufferUnlock(Video_pCanvas->pVBuffer);
-#endif
 }
 
 int jkHud_GetWeaponAmmo(SithThing *player)

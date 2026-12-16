@@ -802,6 +802,8 @@ void Window_HandleWindowEvent(SDL_Event* event)
             //printf("Window %d hidden", event->window.windowID);
             break;
         case SDL_EVENT_WINDOW_EXPOSED:
+            if (jkGuiRend_IsMenuActive())
+                jkGuiRend_InvalidateGdi();
             //printf("Window %d exposed", event->window.windowID);
             break;
         case SDL_EVENT_WINDOW_MOVED:
@@ -1588,6 +1590,8 @@ void Window_SdlUpdate()
             stdDisplay_SetMode(0, 0, 0);
             //jkMain_FixRes();
         }
+        if (jkGuiRend_IsMenuActive())
+            jkGuiRend_InvalidateGdi();
 
         // -droidworks keeps its own fixed 640x480 canvas, re-push the palette + dirty the whole screen
         if (Main_bDroidWorks)

@@ -25,6 +25,10 @@ static int stdFont_CopyGlyph(
 
 #ifdef STD3D_SUPPORTS_HD_ASSETS
 
+#define STDFONT_MISSING_PNG_CACHE_CAP 64
+static char stdFont_aMissingPngNames[STDFONT_MISSING_PNG_CACHE_CAP][32];
+static int stdFont_numMissingPngNames = 0;
+
 // Added: PNG font replacement - construct optional PNG atlas filename and attach to font->pBitmap.
 static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
 {
@@ -50,9 +54,19 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
     if (__strcmpi(filename + len - 4, ".sft") != 0)
         return;
 
+    size_t baseLen = len - 4;
     char baseName[200];
-    memcpy(baseName, filename, len - 4);
-    baseName[len - 4] = '\0';
+    memcpy(baseName, filename, baseLen);
+    baseName[baseLen] = '\0';
+
+    if (baseLen < sizeof(stdFont_aMissingPngNames[0]))
+    {
+        for (int i = 0; i < stdFont_numMissingPngNames; i++)
+        {
+            if (__strcmpi(stdFont_aMissingPngNames[i], baseName) == 0)
+                return;
+        }
+    }
 
     stdString_snprintf(
         pngPath,
@@ -61,7 +75,18 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
         baseName
     );
 
-    stdBitmap_AttachPngFontAtlas(font->pBitmap, pngPath);
+    if (!stdBitmap_AttachPngFontAtlas(font->pBitmap, pngPath))
+    {
+        if (baseLen < sizeof(stdFont_aMissingPngNames[0]) &&
+            stdFont_numMissingPngNames < STDFONT_MISSING_PNG_CACHE_CAP)
+        {
+            stdString_SafeStrCopy(
+                stdFont_aMissingPngNames[stdFont_numMissingPngNames++],
+                baseName,
+                sizeof(stdFont_aMissingPngNames[0])
+            );
+        }
+    }
 }
 
 #endif // STD3D_SUPPORTS_HD_ASSETS

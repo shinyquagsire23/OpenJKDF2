@@ -385,10 +385,11 @@ int jkGame_Update()
 #endif
 
 #if defined(SDL2_RENDER)
-    tVBuffer* pOverlayBuffer = Video_pCanvasOverlayMap->pVBuffer;
-    stdDisplay_VBufferLock(pOverlayBuffer);
-    stdDisplay_VBufferFill(pOverlayBuffer, Video_fillColor, 0);
-    stdDisplay_VBufferUnlock(pOverlayBuffer);
+    if (sithOverlayMap_bMapVisible && Video_pCanvasOverlayMap)
+    {
+        tVBuffer* pOverlayBuffer = Video_pCanvasOverlayMap->pVBuffer;
+        stdDisplay_VBufferFill(pOverlayBuffer, Video_fillColor, 0);
+    }
 #endif
 
     // MOTS added: scope/security cam overlays

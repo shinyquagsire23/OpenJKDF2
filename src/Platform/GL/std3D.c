@@ -121,6 +121,7 @@ static int std3D_probeDrawBloom = 0, std3D_probeDrawSSAO = 0;
 static void* last_overlay = NULL;
 
 static int std3D_activeFb = 1;
+static int std3D_bSceneFboActive = 0;
 
 int init_once = 0;
 GLuint programDefault, programMenu;
@@ -915,10 +916,25 @@ void std3D_SetOffscreenCanvas(rdCanvas* pCanvas)
     }
 }
 
-void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+int std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
 {
     if (pDst != &Video_menuBuffer || !pSrc || !pSrcRect || pSrcRect->width <= 0 || pSrcRect->height <= 0)
-        return;
+        return 0;
+
+    if (std3D_menuOffscreenComposite.bValid &&
+        std3D_menuOffscreenComposite.pDst == pDst &&
+        std3D_menuOffscreenComposite.pSrc == pSrc &&
+        std3D_menuOffscreenComposite.dstRect.x == dstX &&
+        std3D_menuOffscreenComposite.dstRect.y == dstY &&
+        std3D_menuOffscreenComposite.dstRect.width == pSrcRect->width &&
+        std3D_menuOffscreenComposite.dstRect.height == pSrcRect->height &&
+        std3D_menuOffscreenComposite.srcRect.x == pSrcRect->x &&
+        std3D_menuOffscreenComposite.srcRect.y == pSrcRect->y &&
+        std3D_menuOffscreenComposite.srcRect.width == pSrcRect->width &&
+        std3D_menuOffscreenComposite.srcRect.height == pSrcRect->height)
+    {
+        return 1;
+    }
 
     std3D_menuOffscreenComposite.pDst = pDst;
     std3D_menuOffscreenComposite.pSrc = pSrc;
@@ -928,6 +944,7 @@ void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int 
     std3D_menuOffscreenComposite.dstRect.height = pSrcRect->height;
     std3D_menuOffscreenComposite.srcRect = *pSrcRect;
     std3D_menuOffscreenComposite.bValid = 1;
+    return 0;
 }
 
 void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
@@ -1090,6 +1107,29 @@ int std3D_StartScene()
 
     int presentW = 640, presentH = 480;
     stdDisplay_GetPresentSize(&presentW, &presentH);
+
+    // Pure 2D menu/cutscene frames never render 3D geometry into std3D_pFb->fbo;
+    // skip FBO swapping, MRT/depth clears, and world VBO attribute uploads.
+    if (!jkGame_isDDraw && !std3D_pOffscreenCanvas)
+    {
+        std3D_bSceneFboActive = 0;
+        if (std3D_pFb)
+        {
+            std3D_pFb->window.fbo = std3D_windowFbo;
+            std3D_pFb->window.w = presentW;
+            std3D_pFb->window.h = presentH;
+            std3D_pFb->window.iw = presentW;
+            std3D_pFb->window.ih = presentH;
+        }
+        if (memcmp(displaypal_data, stdDisplay_masterPalette, 0x300))
+        {
+            glBindTexture(GL_TEXTURE_2D, displaypal_texture);
+            memcpy(displaypal_data, stdDisplay_masterPalette, 0x300);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, displaypal_data);
+        }
+        return 1;
+    }
+    std3D_bSceneFboActive = 1;
 
     if (std3D_pOffscreenCanvas)
     {
@@ -1267,10 +1307,14 @@ int std3D_EndScene()
         return 1;
     }
 
-    glDisableVertexAttribArray(attribute_v_uv);
-    glDisableVertexAttribArray(attribute_v_light);
-    glDisableVertexAttribArray(attribute_v_color);
-    glDisableVertexAttribArray(attribute_coord3d);
+    if (std3D_bSceneFboActive)
+    {
+        glDisableVertexAttribArray(attribute_v_uv);
+        glDisableVertexAttribArray(attribute_v_light);
+        glDisableVertexAttribArray(attribute_v_color);
+        glDisableVertexAttribArray(attribute_coord3d);
+        std3D_bSceneFboActive = 0;
+    }
 
     last_tex = NULL;
     last_flags = 0;
@@ -1568,12 +1612,9 @@ uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    GLint oldAlign = 4;
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &oldAlign);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pBmp->pngWidth, pBmp->pngHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBmp->pPngRgbaData);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, oldAlign);
 
     if (glGetError() != GL_NO_ERROR)
     {
@@ -1741,14 +1782,25 @@ void std3D_DrawMenu()
     glEnableVertexAttribArray(programMenu_attribute_v_color);
     glEnableVertexAttribArray(programMenu_attribute_v_uv);
 
-    // 1. Optional HD PNG menu background + opaque panel backing rects
-    rgbaBatch.curTex = 0;
-    rgbaBatch.quadCount = 0;
-    if (programMenu_uniform_rgbaMode >= 0)
-        glUniform1i(programMenu_uniform_rgbaMode, 1);
+    int rgbaModeActive = 0;
+
+    // 1. Optional HD PNG menu background + opaque panel backing rects (no-op for stock assets)
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    jkGuiRend_EmitMenuBackground(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
-    std3D_FlushMenuRgbaBatch(&rgbaBatch);
+    if (jkGuiRend_HasVisiblePngMenuBg())
+    {
+        rgbaBatch.curTex = 0;
+        rgbaBatch.quadCount = 0;
+        jkGuiRend_EmitMenuBackground(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
+        if (rgbaBatch.quadCount > 0)
+        {
+            if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+            {
+                glUniform1i(programMenu_uniform_rgbaMode, 1);
+                rgbaModeActive = 1;
+            }
+            std3D_FlushMenuRgbaBatch(&rgbaBatch);
+        }
+    }
 #endif
 
     // 2. Offscreen 3D sub-canvas composite (e.g. multiplayer character preview)
@@ -1780,6 +1832,13 @@ void std3D_DrawMenu()
         float x1 = x0 + (float)std3D_menuOffscreenComposite.dstRect.width * scaleMenuX;
         float y1 = y0 + (float)std3D_menuOffscreenComposite.dstRect.height * scaleMenuY;
 
+        if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+        {
+            glUniform1i(programMenu_uniform_rgbaMode, 1);
+            rgbaModeActive = 1;
+        }
+        rgbaBatch.curTex = 0;
+        rgbaBatch.quadCount = 0;
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         std3D_EmitMenuRgbaQuadCb(std3D_offscreenFb.characterPreview.tex, x0, y0, x1, y1, u0, v0, u1, v1, 255, 255, 255, 255, &rgbaBatch);
         std3D_FlushMenuRgbaBatch(&rgbaBatch);
@@ -1787,14 +1846,23 @@ void std3D_DrawMenu()
     }
 
     // 3. 8-bit paletted Video_menuBuffer layer (menus, cutscenes, or in-game HUD)
+    int skipEmptyMenuBuffer = 0;
+#ifdef NO_JK_MMAP
+    if (Video_menuBuffer.usageFlags & STDVBUFFER_USAGE_ALL_ZERO)
+        skipEmptyMenuBuffer = 1;
+#endif
     GL_tmpVerticesAmt = 0;
     GL_tmpTrisAmt = 0;
-    Video_EmitMenuOrHudSubrects(presentW, presentH, 0, jkGame_isDDraw ? rdsw_bWorldPresented : 0, std3D_MenuSubrectEmitCb, NULL);
+    if (!skipEmptyMenuBuffer)
+        Video_EmitMenuOrHudSubrects(presentW, presentH, 0, jkGame_isDDraw ? rdsw_bWorldPresented : 0, std3D_MenuSubrectEmitCb, NULL);
 
     if (GL_tmpTrisAmt > 0)
     {
-        if (programMenu_uniform_rgbaMode >= 0)
+        if (programMenu_uniform_rgbaMode >= 0 && rgbaModeActive)
+        {
             glUniform1i(programMenu_uniform_rgbaMode, 0);
+            rgbaModeActive = 0;
+        }
         if (programMenu_uniform_menuBilinear >= 0)
         {
             int useBilinear = jkCutscene_isRendering ? !jkPlayer_bNearestCutscenes : !jkPlayer_bNearestMenuHud;
@@ -1824,16 +1892,25 @@ void std3D_DrawMenu()
         glDrawElements(GL_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), GL_UNSIGNED_SHORT, 0);
     }
 
-    // 4. Retained HD PNG menu font glyphs
+    // 4. Retained HD PNG menu font glyphs (no-op for stock assets)
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    if (programMenu_uniform_rgbaMode >= 0)
-        glUniform1i(programMenu_uniform_rgbaMode, 1);
-    rgbaBatch.curTex = 0;
-    rgbaBatch.quadCount = 0;
-    jkGuiRend_EmitPngFontGlyphs(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
-    std3D_FlushMenuRgbaBatch(&rgbaBatch);
+    if (jkGuiRend_HasVisiblePngFontGlyphs())
+    {
+        rgbaBatch.curTex = 0;
+        rgbaBatch.quadCount = 0;
+        jkGuiRend_EmitPngFontGlyphs(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
+        if (rgbaBatch.quadCount > 0)
+        {
+            if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+            {
+                glUniform1i(programMenu_uniform_rgbaMode, 1);
+                rgbaModeActive = 1;
+            }
+            std3D_FlushMenuRgbaBatch(&rgbaBatch);
+        }
+    }
 #endif
-    if (programMenu_uniform_rgbaMode >= 0)
+    if (programMenu_uniform_rgbaMode >= 0 && rgbaModeActive)
         glUniform1i(programMenu_uniform_rgbaMode, 0);
 
     glDisableVertexAttribArray(programMenu_attribute_v_uv);
@@ -1848,9 +1925,8 @@ void std3D_DrawMenu()
 
 void std3D_DrawMapOverlay()
 {
-    if (Main_bHeadless) return;
-
-    //glFlush();
+    if (Main_bHeadless || !jkGame_isDDraw || !sithOverlayMap_bMapVisible)
+        return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
     glDepthMask(GL_TRUE);
@@ -1862,11 +1938,6 @@ void std3D_DrawMapOverlay()
         glUniform1i(programMenu_uniform_rgbaMode, 0);
     if (programMenu_uniform_menuBilinear >= 0)
         glUniform1i(programMenu_uniform_menuBilinear, jkPlayer_bNearestMenuHud ? 0 : 1);
-    
-    if (!jkGame_isDDraw)
-    {
-        return;
-    }
 
     float menu_w = Video_menuBuffer.format.width;
     float menu_h = Video_menuBuffer.format.height;
@@ -2683,11 +2754,8 @@ static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
     glBindFramebuffer(GL_FRAMEBUFFER, preview->fbo);
     glViewport(0, 0, preview->w, preview->h);
 
-    GLfloat oldClearColor[4];
-    glGetFloatv(GL_COLOR_CLEAR_VALUE, oldClearColor);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    glClearColor(oldClearColor[0], oldClearColor[1], oldClearColor[2], oldClearColor[3]);
 
     int draw_bloom = jkPlayer_enableBloom && (pFb->enable_extra & 1);
     if (draw_bloom)

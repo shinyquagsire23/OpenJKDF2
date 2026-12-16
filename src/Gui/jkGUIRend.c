@@ -33,8 +33,9 @@ static stdSound_buffer_t* jkGuiRend_DsoundHandles[4] = {0};
 static jkGuiMenu *jkGuiRend_activeMenu = NULL;
 
 // Added: PNG menu background support
-// Retain the last identified menu background for standard dialogs.
-static const char* jkGuiRend_pngLastBackgroundPath = NULL;
+// Retain the last identified menu background index for standard dialogs.
+static int jkGuiRend_pngLastBmIdx = -1;
+static int32_t jkGuiRend_bNeedPaint = 1;
 
 static tVBuffer* jkGuiRend_menuBuffer = NULL;
 static tVBuffer *jkGuiRend_texture_dword_8561E8 = NULL;
@@ -82,11 +83,13 @@ typedef struct jkGuiPngFontGlyph
 } jkGuiPngFontGlyph;
 
 static stdBitmap* jkGuiRend_pPngBgBitmap = NULL;
-static char jkGuiRend_pngBgCurrentPath[256] = {0};
+static int jkGuiRend_pngCurBmIdx = -2;
+static uint64_t jkGuiRend_pngMissingBmMask = 0;
 static rdRect jkGuiRend_aOpaqueSubrects[JKGUI_MAX_OPAQUE_SUBRECTS];
 static int jkGuiRend_numOpaqueSubrects = 0;
 static jkGuiPngFontGlyph jkGuiRend_aPngFontGlyphs[JKGUI_MAX_PNG_FONT_GLYPHS];
 static int jkGuiRend_numPngFontGlyphs = 0;
+static int jkGuiRend_numActivePngFontGlyphs = 0;
 
 static void jkGuiRend_FreePngBackground(void)
 {
@@ -95,25 +98,45 @@ static void jkGuiRend_FreePngBackground(void)
         stdBitmap_Free(jkGuiRend_pPngBgBitmap);
         jkGuiRend_pPngBgBitmap = NULL;
     }
-    jkGuiRend_pngBgCurrentPath[0] = '\0';
+    jkGuiRend_pngCurBmIdx = -2;
 }
 
 static int jkGuiRend_HasActivePngBackground(void)
 {
     return !Main_bHeadless &&
-           std3D_GetCaps()->bHasRgbaTextures &&
            jkGuiRend_pPngBgBitmap != NULL &&
            jkGuiRend_pPngBgBitmap->pPngRgbaData != NULL &&
-           !jkGuiRend_pPngBgBitmap->bPngUploadFailed;
+           !jkGuiRend_pPngBgBitmap->bPngUploadFailed &&
+           std3D_GetCaps()->bHasRgbaTextures;
 }
 
-static const char* jkGuiRend_ResolveMenuBmPath(jkGuiMenu* menu)
+int jkGuiRend_HasVisiblePngMenuBg(void)
+{
+    return !jkGame_isDDraw &&
+           !jkCutscene_isRendering &&
+           jkGuiRend_IsMenuActive() &&
+           jkGuiRend_pPngBgBitmap != NULL &&
+           jkGuiRend_pPngBgBitmap->pPngRgbaData != NULL &&
+           !jkGuiRend_pPngBgBitmap->bPngUploadFailed &&
+           !Main_bHeadless;
+}
+
+int jkGuiRend_HasVisiblePngFontGlyphs(void)
+{
+    return !jkGame_isDDraw &&
+           !jkCutscene_isRendering &&
+           jkGuiRend_IsMenuActive() &&
+           jkGuiRend_numActivePngFontGlyphs > 0 &&
+           !Main_bHeadless;
+}
+
+static int jkGuiRend_ResolveMenuBmIdx(jkGuiMenu* menu)
 {
     if (!menu)
-        return NULL;
+        return -1;
 
     if (jkGuiDialog_IsPngPanelMenu(menu))
-        return jkGuiRend_pngLastBackgroundPath;
+        return jkGuiRend_pngLastBmIdx;
 
 #ifdef STDBITMAP_PARTIAL_LOAD
     if (!menu->pBgBitmap)
@@ -121,8 +144,20 @@ static const char* jkGuiRend_ResolveMenuBmPath(jkGuiMenu* menu)
     if (!menu->texture)
 #endif
     {
-        jkGuiRend_pngLastBackgroundPath = NULL;
-        return NULL;
+        jkGuiRend_pngLastBmIdx = -1;
+        return -1;
+    }
+
+    if (jkGuiRend_pngLastBmIdx >= 0 && jkGuiRend_pngLastBmIdx < 35)
+    {
+        stdBitmap* cached = jkGui_stdBitmaps[jkGuiRend_pngLastBmIdx];
+#ifdef STDBITMAP_PARTIAL_LOAD
+        if (cached && menu->pBgBitmap == cached)
+            return jkGuiRend_pngLastBmIdx;
+#else
+        if (cached && cached->mipSurfaces && cached->mipSurfaces[0] == menu->texture)
+            return jkGuiRend_pngLastBmIdx;
+#endif
     }
 
     for (int i = 0; i < 35; i++)
@@ -137,43 +172,54 @@ static const char* jkGuiRend_ResolveMenuBmPath(jkGuiMenu* menu)
         if (bitmap->mipSurfaces && bitmap->mipSurfaces[0] == menu->texture)
 #endif
         {
-            jkGuiRend_pngLastBackgroundPath = jkGui_aBitmaps[i];
-            return jkGuiRend_pngLastBackgroundPath;
+            jkGuiRend_pngLastBmIdx = i;
+            return i;
         }
     }
 
-    jkGuiRend_pngLastBackgroundPath = NULL;
-    return NULL;
+    jkGuiRend_pngLastBmIdx = -1;
+    return -1;
 }
 
 static void jkGuiRend_SyncMenuPngBackground(jkGuiMenu* menu)
 {
-    const char* bmPath = jkGuiRend_ResolveMenuBmPath(menu);
-    char pngPath[256] = {0};
-
-    if (!Main_bHeadless && std3D_GetCaps()->bHasRgbaTextures && bmPath && bmPath[0])
+    if (Main_bHeadless || !std3D_GetCaps()->bHasRgbaTextures)
     {
-        const char* filename = strrchr(bmPath, '\\');
-        if (!filename)
-            filename = strrchr(bmPath, '/');
-        filename = filename ? filename + 1 : bmPath;
-
-        stdString_snprintf(pngPath, sizeof(pngPath), "RESOURCE/ui/bm/%s", filename);
-        char* extension = strrchr(pngPath, '.');
-        if (extension && __strcmpi(extension, ".bm") == 0)
-            strcpy(extension, ".png");
-        else
-            pngPath[0] = '\0';
+        jkGuiRend_FreePngBackground();
+        return;
     }
 
-    if (strcmp(jkGuiRend_pngBgCurrentPath, pngPath) == 0)
+    int bmIdx = jkGuiRend_ResolveMenuBmIdx(menu);
+    if (bmIdx == jkGuiRend_pngCurBmIdx)
         return;
 
     jkGuiRend_FreePngBackground();
-    stdString_SafeStrCopy(jkGuiRend_pngBgCurrentPath, pngPath, sizeof(jkGuiRend_pngBgCurrentPath));
+    jkGuiRend_pngCurBmIdx = bmIdx;
 
-    if (!pngPath[0])
+    if (bmIdx < 0 || bmIdx >= 35 || (jkGuiRend_pngMissingBmMask & (1ULL << bmIdx)))
         return;
+
+    const char* bmPath = jkGui_aBitmaps[bmIdx];
+    if (!bmPath || !bmPath[0])
+    {
+        jkGuiRend_pngMissingBmMask |= (1ULL << bmIdx);
+        return;
+    }
+
+    const char* filename = strrchr(bmPath, '\\');
+    if (!filename)
+        filename = strrchr(bmPath, '/');
+    filename = filename ? filename + 1 : bmPath;
+
+    char pngPath[256];
+    stdString_snprintf(pngPath, sizeof(pngPath), "RESOURCE/ui/bm/%s", filename);
+    char* extension = strrchr(pngPath, '.');
+    if (!extension || __strcmpi(extension, ".bm") != 0)
+    {
+        jkGuiRend_pngMissingBmMask |= (1ULL << bmIdx);
+        return;
+    }
+    strcpy(extension, ".png");
 
     jkGuiRend_pPngBgBitmap = stdBitmap_NewFromPng(pngPath, 1);
     if (jkGuiRend_pPngBgBitmap)
@@ -185,16 +231,21 @@ static void jkGuiRend_SyncMenuPngBackground(jkGuiMenu* menu)
             jkGuiRend_pPngBgBitmap->pngHeight
         );
     }
+    else
+    {
+        jkGuiRend_pngMissingBmMask |= (1ULL << bmIdx);
+    }
 }
 
 void jkGuiRend_ClearPngFontGlyphs(void)
 {
     jkGuiRend_numPngFontGlyphs = 0;
+    jkGuiRend_numActivePngFontGlyphs = 0;
 }
 
 void jkGuiRend_InvalidatePngFontGlyphs(const rdRect* rect)
 {
-    if (!rect || rect->width <= 0 || rect->height <= 0)
+    if (!rect || rect->width <= 0 || rect->height <= 0 || jkGuiRend_numActivePngFontGlyphs <= 0)
         return;
 
     const int left = rect->x;
@@ -211,21 +262,34 @@ void jkGuiRend_InvalidatePngFontGlyphs(const rdRect* rect)
             g->dstY < bottom && (g->dstY + g->dstH) > top)
         {
             g->active = 0;
+            --jkGuiRend_numActivePngFontGlyphs;
         }
+    }
+    if (jkGuiRend_numActivePngFontGlyphs <= 0)
+    {
+        jkGuiRend_numActivePngFontGlyphs = 0;
+        jkGuiRend_numPngFontGlyphs = 0;
     }
 }
 
 void jkGuiRend_InvalidateFontAtlas(const stdBitmap* fontBitmap)
 {
-    if (!fontBitmap)
+    if (!fontBitmap || jkGuiRend_numPngFontGlyphs <= 0)
         return;
     for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
     {
         if (jkGuiRend_aPngFontGlyphs[i].fontBitmap == fontBitmap)
         {
+            if (jkGuiRend_aPngFontGlyphs[i].active)
+                --jkGuiRend_numActivePngFontGlyphs;
             jkGuiRend_aPngFontGlyphs[i].active = 0;
             jkGuiRend_aPngFontGlyphs[i].fontBitmap = NULL;
         }
+    }
+    if (jkGuiRend_numActivePngFontGlyphs <= 0)
+    {
+        jkGuiRend_numActivePngFontGlyphs = 0;
+        jkGuiRend_numPngFontGlyphs = 0;
     }
 }
 
@@ -245,22 +309,27 @@ int jkGuiRend_RecordMenuFontGlyph(tVBuffer* dest, stdBitmap* fontBitmap, int des
         return 0;
     }
 
-    jkGuiPngFontGlyph* slot = NULL;
-    for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
+    // Preserve strict painter's draw order by always appending at the end;
+    // compact inactive entries in-place only if the array fills up.
+    if (jkGuiRend_numPngFontGlyphs >= JKGUI_MAX_PNG_FONT_GLYPHS)
     {
-        if (!jkGuiRend_aPngFontGlyphs[i].active)
+        int writeIdx = 0;
+        for (int i = 0; i < jkGuiRend_numPngFontGlyphs; i++)
         {
-            slot = &jkGuiRend_aPngFontGlyphs[i];
-            break;
+            if (jkGuiRend_aPngFontGlyphs[i].active)
+            {
+                if (writeIdx != i)
+                    jkGuiRend_aPngFontGlyphs[writeIdx] = jkGuiRend_aPngFontGlyphs[i];
+                writeIdx++;
+            }
         }
-    }
-    if (!slot)
-    {
+        jkGuiRend_numPngFontGlyphs = writeIdx;
+        jkGuiRend_numActivePngFontGlyphs = writeIdx;
         if (jkGuiRend_numPngFontGlyphs >= JKGUI_MAX_PNG_FONT_GLYPHS)
             return 0;
-        slot = &jkGuiRend_aPngFontGlyphs[jkGuiRend_numPngFontGlyphs++];
     }
 
+    jkGuiPngFontGlyph* slot = &jkGuiRend_aPngFontGlyphs[jkGuiRend_numPngFontGlyphs++];
     slot->fontBitmap = fontBitmap;
     slot->srcX = srcRect->x;
     slot->srcY = srcRect->y;
@@ -271,6 +340,7 @@ int jkGuiRend_RecordMenuFontGlyph(tVBuffer* dest, stdBitmap* fontBitmap, int des
     slot->dstW = srcRect->width;
     slot->dstH = srcRect->height;
     slot->active = 1;
+    ++jkGuiRend_numActivePngFontGlyphs;
     return 1;
 }
 
@@ -325,7 +395,7 @@ int jkGuiRend_EmitMenuBackground(int presentW, int presentH, jkGuiRend_QuadEmitF
 
 void jkGuiRend_EmitPngFontGlyphs(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData)
 {
-    if (!emitQuad || jkGuiRend_numPngFontGlyphs <= 0)
+    if (!emitQuad || jkGuiRend_numActivePngFontGlyphs <= 0)
         return;
     if (!jkGuiRend_IsMenuActive() || jkCutscene_isRendering || jkGame_isDDraw)
         return;
@@ -635,11 +705,13 @@ void jkGuiRend_Paint(jkGuiMenu *menu)
 
     int32_t ret;
     
+    if (!menu || !g_app_suspended || jkGuiRend_bIsSurfaceValid)
+        return;
+
+    jkGuiRend_bNeedPaint = 0;
+
     jkGuiElement* lastFocused = menu->focusedElement;
     jkGuiElement* lastDown = menu->lastMouseDownClickable;
-
-    if (!g_app_suspended || jkGuiRend_bIsSurfaceValid)
-        return;
     
     stdControl_ShowMouseCursor(0);
     stdDisplay_SetMasterPalette(jkGuiRend_palette);
@@ -795,6 +867,8 @@ int32_t jkGuiRend_DisplayAndReturnClicked(jkGuiMenu *menu)
     jkGuiRend_sub_50FDB0();
     --jkGuiRend_menuNestDepth;
     jkGuiRend_activeMenu = lastActiveMenu;
+    if (lastActiveMenu)
+        jkGuiRend_bNeedPaint = 1;
 
 #ifdef STDBITMAP_PARTIAL_LOAD
     for (int i = 0; i < 35; i++) {
@@ -945,12 +1019,14 @@ void jkGuiRend_sub_50FDB0()
         Window_SetDrawHandlers(jkGuiRend_idk, jkGuiRend_idk2);
     }
     jkGuiRend_activeMenu = 0;
+    jkGuiRend_bNeedPaint = 1;
 }
 
 void jkGuiRend_Startup()
 {
     jkGuiRend_bInitted = 1;
-    jkGuiRend_pngLastBackgroundPath = NULL;
+    jkGuiRend_bNeedPaint = 1;
+    jkGuiRend_pngLastBmIdx = -1;
 #ifdef STD3D_SUPPORTS_HD_ASSETS
     jkGuiRend_FreePngBackground();
     jkGuiRend_numOpaqueSubrects = 0;
@@ -961,9 +1037,11 @@ void jkGuiRend_Startup()
 void jkGuiRend_Shutdown()
 {
     jkGuiRend_bInitted = 0;
-    jkGuiRend_pngLastBackgroundPath = NULL;
+    jkGuiRend_bNeedPaint = 1;
+    jkGuiRend_pngLastBmIdx = -1;
 #ifdef STD3D_SUPPORTS_HD_ASSETS
     jkGuiRend_FreePngBackground();
+    jkGuiRend_pngMissingBmMask = 0;
     jkGuiRend_numOpaqueSubrects = 0;
     jkGuiRend_ClearPngFontGlyphs();
 #endif
@@ -1017,6 +1095,7 @@ void jkGuiRend_Open(tVBuffer *menuBuffer, tVBuffer *otherBuf, int32_t fillColor)
     jkGuiRend_texture_dword_8561E8 = otherBuf;
     jkGuiRend_fillColor = fillColor;
     jkGuiRend_bOpen = 1;
+    jkGuiRend_bNeedPaint = 1;
 }
 
 void jkGuiRend_Close()
@@ -1026,7 +1105,8 @@ void jkGuiRend_Close()
     jkGuiRend_menuBuffer = 0;
     jkGuiRend_texture_dword_8561E8 = 0;
     jkGuiRend_bOpen = 0;
-    jkGuiRend_pngLastBackgroundPath = NULL;
+    jkGuiRend_bNeedPaint = 1;
+    jkGuiRend_pngLastBmIdx = -1;
 #ifdef STD3D_SUPPORTS_HD_ASSETS
     jkGuiRend_FreePngBackground();
     jkGuiRend_numOpaqueSubrects = 0;
@@ -1174,6 +1254,7 @@ int jkGuiRend_Invalidate(uint32_t a)
 {
     stdDisplay_SetCooperativeLevel(0);
     jkGuiRend_bIsSurfaceValid = 0;
+    jkGuiRend_bNeedPaint = 1;
     jkGuiRend_InvalidateGdi();
     return 1;
 }
@@ -2309,6 +2390,13 @@ LABEL_47:
 
         case WM_PAINT:
         {
+#ifdef SDL2_RENDER
+            if (!jkGuiRend_bNeedPaint)
+            {
+                jkGuiRend_FlipAndDraw(jkGuiRend_activeMenu, 0);
+                return 1;
+            }
+#endif
             ret = jk_GetUpdateRect(hWnd, (LPRECT)&Rect, 0);
             if ( ret )
                 jk_BeginPaint(hWnd, &Paint);
@@ -2404,6 +2492,7 @@ void jkGuiRend_ResetMouseLatestMs()
 
 void jkGuiRend_InvalidateGdi()
 {
+    jkGuiRend_bNeedPaint = 1;
     jk_InvalidateRect(stdGdi_GetHwnd(), 0, 1);
 }
 
