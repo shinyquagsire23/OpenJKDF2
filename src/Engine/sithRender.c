@@ -5,6 +5,7 @@
 
 #include "Cog/sithCog.h"
 #include "Main/sithMain.h"
+#include "Main/sithCvar.h"
 #include "World/sithMaterial.h"
 #include "World/sithModel.h"
 #include "Engine/sithKeyFrame.h"
@@ -62,6 +63,250 @@ int sithRender_008d1668 = 0;
 
 // Added: safeguard
 int sithRender_adjoinSafeguard = 0;
+
+// Added: the adjoin walk's step cap, its re-entry prune, and an opt-in stats line.
+//
+// sithRender_BuildVisibleSectorList finds the visible sectors each frame by a
+// depth-first walk through the adjoins, narrowing the clip window at each one.
+// Its only guard against revisiting a sector is the path it is on (clipVisited):
+// a sector in view of many others is re-entered once per chain of adjoins that
+// leads to it, each time with that chain's window, and in an open area the
+// chains multiply. Past the step cap (the safeguard above) the walk stops, and
+// every sector it has not reached by then draws nothing: black. Measured in a
+// community level (Club OC: 1171 sectors, 5002 adjoins) from one spot on a patio,
+// the capped walk ran 1,048,587 steps for 70 sectors and left a black wedge where
+// the sky should be.
+//
+// sithRender_WalkEnter prunes the re-entries that can add nothing: an entry
+// whose window lies inside one the sector was already walked with this frame.
+// That is exact. From a window the walk crosses each adjoin whose clipped
+// polygon shows in it, into a window that is either that polygon's screen rect
+// or the entry window itself (rdClip's near-plane and nothing-visible cases),
+// so a narrower entry window yields narrower child windows everywhere and
+// reaches nothing the wider one did not. The same spot then walks 7,791 steps
+// for 222 sectors, and the view is complete.
+//
+//   r_adjoinWalkPrune  (default 1)        0 = the plain walk, for an A/B
+//   r_adjoinWalkMax    (default 0x100000) the step cap; sectors past it draw black
+//   r_adjoinWalkStats  (default 0)        1 = one line a second with the walk's cost
+int sithRender_adjoinWalkMax = SITHRENDER_ADJOIN_WALK_MAX_DEFAULT;
+int sithRender_adjoinWalkPrune = 1;
+int sithRender_adjoinWalkStats = 0;
+
+#define SITHRENDER_WALK_WINDOWS (8)   // windows remembered per sector per frame
+
+typedef struct sithRenderWalkWindow
+{
+    flex_t farLeft, right, farTop, bottom; // the frustum's side planes, as rdClip reads them
+    flex_t dist;                           // adjoinDistAdd along the path (renderflags & 4 only)
+} sithRenderWalkWindow;
+
+typedef struct sithRenderWalkSector
+{
+    int tick;                              // the sithRender_lastRenderTick the windows belong to
+    int num;
+    int next;                              // eviction cursor once full
+    sithRenderWalkWindow aWindows[SITHRENDER_WALK_WINDOWS];
+} sithRenderWalkSector;
+
+static sithRenderWalkSector* sithRender_aWalkSectors = NULL; // one per sector of the current world
+static int sithRender_numWalkSectors = 0;
+static SithWorld* sithRender_pWalkWorld = NULL;
+static int sithRender_walkPrevTick = 0;
+
+// this frame
+static int sithRender_walkEntries = 0;      // entries walked
+static int sithRender_walkPruned = 0;       // re-entries skipped
+static int sithRender_walkMaxDepth = 0;
+static int sithRender_walkOverrun = 0;      // the cap stopped the walk
+static uint64_t sithRender_walkStartUs = 0;
+
+// since the last overrun line
+static int sithRender_walkOverrunFrames = 0;
+static uint32_t sithRender_walkOverrunLastMsec = 0;
+
+void sithRender_StartupCvars()
+{
+    sithCvar_RegisterInt("r_adjoinWalkMax",    SITHRENDER_ADJOIN_WALK_MAX_DEFAULT, &sithRender_adjoinWalkMax,   CVARFLAG_GLOBAL);
+    sithCvar_RegisterBool("r_adjoinWalkPrune", 1,                                  &sithRender_adjoinWalkPrune, CVARFLAG_GLOBAL);
+    sithCvar_RegisterBool("r_adjoinWalkStats", 0,                                  &sithRender_adjoinWalkStats, CVARFLAG_GLOBAL);
+}
+
+static void sithRender_WalkFreeTable()
+{
+    if (sithRender_aWalkSectors)
+        pSithHS->free(sithRender_aWalkSectors);
+    sithRender_aWalkSectors = NULL;
+    sithRender_numWalkSectors = 0;
+    sithRender_pWalkWorld = NULL;
+    sithRender_walkPrevTick = 0;
+}
+
+// Once per sithRender_Draw, before the walk: the per-frame counters start over,
+// and the per-sector table follows the world. It is grown to the world's sector
+// count and cleared whenever the world or the tick sequence changes, so a window
+// remembered under an old world or an old tick can never prune a live entry.
+static void sithRender_WalkBeginFrame()
+{
+    SithWorld* pWorld = sithWorld_g_pCurrentWorld;
+    int bClear = 0;
+
+    sithRender_walkEntries = 0;
+    sithRender_walkPruned = 0;
+    sithRender_walkMaxDepth = 0;
+    sithRender_walkOverrun = 0;
+    sithRender_walkStartUs = sithRender_adjoinWalkStats ? Linux_TimeUs() : 0;
+
+    if (sithRender_adjoinWalkMax < 1)
+        sithRender_adjoinWalkMax = SITHRENDER_ADJOIN_WALK_MAX_DEFAULT;
+
+    if (!pWorld || !sithRender_adjoinWalkPrune)
+        return;
+
+    if (sithRender_numWalkSectors < pWorld->numSectors)
+    {
+        sithRender_WalkFreeTable();
+        sithRender_aWalkSectors = (sithRenderWalkSector*)pSithHS->alloc(sizeof(sithRenderWalkSector) * pWorld->numSectors);
+        if (!sithRender_aWalkSectors)
+            return; // the walk runs unpruned
+        sithRender_numWalkSectors = pWorld->numSectors;
+        bClear = 1;
+    }
+    if (pWorld != sithRender_pWalkWorld || sithRender_lastRenderTick <= sithRender_walkPrevTick)
+        bClear = 1;
+    if (bClear)
+        _memset(sithRender_aWalkSectors, 0, sizeof(sithRenderWalkSector) * sithRender_numWalkSectors);
+
+    sithRender_pWalkWorld = pWorld;
+    sithRender_walkPrevTick = sithRender_lastRenderTick;
+}
+
+// 1 = walk this entry of pSector, and remember its window; 0 = skip it, the
+// window lies inside one the sector was already walked with this frame.
+// While the distance limit is on (renderflags & 4) a shorter path may reach
+// farther, so only a path no shorter is pruned by it. A window that covers a
+// remembered one takes its slot; a full list evicts the oldest, which costs
+// walking, never a sector.
+static int sithRender_WalkEnter(SithSector* pSector, const rdClipFrustum* pFrustrum, flex_t adjoinDistAdd)
+{
+    sithRenderWalkSector* pEntry;
+    sithRenderWalkWindow* pWindow;
+    int bDist, at, i, idx;
+
+    if (!sithRender_adjoinWalkPrune || !sithRender_aWalkSectors || !sithWorld_g_pCurrentWorld)
+        return 1;
+    if (rdCamera_g_pCurCamera->projectType != rdCameraProjectType_Perspective)
+        return 1;
+    idx = (int)(pSector - sithWorld_g_pCurrentWorld->aSectors);
+    if (idx < 0 || idx >= sithRender_numWalkSectors)
+        return 1;
+
+    pEntry = &sithRender_aWalkSectors[idx];
+    if (pEntry->tick != sithRender_lastRenderTick)
+    {
+        pEntry->tick = sithRender_lastRenderTick;
+        pEntry->num = 0;
+        pEntry->next = 0;
+    }
+
+    bDist = (sithRender_renderflags & 4) != 0;
+    at = -1;
+    for (i = 0; i < pEntry->num; i++)
+    {
+        pWindow = &pEntry->aWindows[i];
+        if ((!bDist || adjoinDistAdd >= pWindow->dist)
+            && pFrustrum->farLeft >= pWindow->farLeft && pFrustrum->right  <= pWindow->right
+            && pFrustrum->farTop  <= pWindow->farTop  && pFrustrum->bottom >= pWindow->bottom)
+        {
+            sithRender_walkPruned++;
+            return 0;
+        }
+        if (at < 0 && (!bDist || adjoinDistAdd <= pWindow->dist)
+            && pFrustrum->farLeft <= pWindow->farLeft && pFrustrum->right  >= pWindow->right
+            && pFrustrum->farTop  >= pWindow->farTop  && pFrustrum->bottom <= pWindow->bottom)
+        {
+            at = i; // the new window covers this one
+        }
+    }
+    if (at < 0)
+    {
+        if (pEntry->num < SITHRENDER_WALK_WINDOWS)
+        {
+            at = pEntry->num++;
+        }
+        else
+        {
+            at = pEntry->next;
+            pEntry->next = (pEntry->next + 1) % SITHRENDER_WALK_WINDOWS;
+        }
+    }
+    pWindow = &pEntry->aWindows[at];
+    pWindow->farLeft = pFrustrum->farLeft;
+    pWindow->right   = pFrustrum->right;
+    pWindow->farTop  = pFrustrum->farTop;
+    pWindow->bottom  = pFrustrum->bottom;
+    pWindow->dist    = adjoinDistAdd;
+    sithRender_walkEntries++;
+    return 1;
+}
+
+// The cap stopped the walk: the sectors it never reached draw nothing. One line
+// per 5 s rather than one per hit (the hit repeats up the recursion, and a line
+// per hit filled a log at 60 k lines in minutes).
+static void sithRender_WalkOverrun()
+{
+    uint32_t now;
+
+    if (sithRender_walkOverrun)
+        return;
+    sithRender_walkOverrun = 1;
+    sithRender_walkOverrunFrames++;
+    now = stdPlatform_GetTimeMsec();
+    if (sithRender_walkOverrunLastMsec && now - sithRender_walkOverrunLastMsec < 5000)
+        return;
+    stdPlatform_Printf("OpenJKDF2: adjoin walk hit r_adjoinWalkMax (%d steps) in %d frame(s); sectors it did not reach draw black\n",
+                       sithRender_adjoinWalkMax, sithRender_walkOverrunFrames);
+    sithRender_walkOverrunFrames = 0;
+    sithRender_walkOverrunLastMsec = now;
+}
+
+// After the walk: r_adjoinWalkStats prints one line a second with its cost.
+static void sithRender_WalkEndFrame()
+{
+    static int s_frames = 0, s_stepsMax = 0, s_depthMax = 0, s_visibleMax = 0, s_overrun = 0;
+    static int64_t s_steps = 0, s_pruned = 0, s_entries = 0;
+    static uint64_t s_us = 0, s_usMax = 0;
+    static uint32_t s_lastMsec = 0;
+    uint64_t us;
+    uint32_t now;
+
+    if (!sithRender_adjoinWalkStats)
+        return;
+
+    us = Linux_TimeUs() - sithRender_walkStartUs;
+    s_frames++;
+    s_steps += sithRender_adjoinSafeguard;
+    if (sithRender_adjoinSafeguard > s_stepsMax) s_stepsMax = sithRender_adjoinSafeguard;
+    s_pruned += sithRender_walkPruned;
+    s_entries += sithRender_walkEntries;
+    if (sithRender_walkMaxDepth > s_depthMax) s_depthMax = sithRender_walkMaxDepth;
+    if (sithRender_g_numVisibleSectors > s_visibleMax) s_visibleMax = sithRender_g_numVisibleSectors;
+    s_overrun += sithRender_walkOverrun;
+    s_us += us;
+    if (us > s_usMax) s_usMax = us;
+
+    now = stdPlatform_GetTimeMsec();
+    if (s_lastMsec && now - s_lastMsec < 1000)
+        return;
+    s_lastMsec = now;
+    stdPlatform_Printf("OpenJKDF2: adjoin walk: %d frame(s), steps avg %d max %d, pruned avg %d, entries avg %d, depth max %d, %.2f ms avg %.2f max, visible sectors max %d of %d, overrun frames %d, prune %d, cap %d\n",
+                       s_frames, (int)(s_steps / s_frames), s_stepsMax, (int)(s_pruned / s_frames), (int)(s_entries / s_frames),
+                       s_depthMax, (double)s_us / 1000.0 / s_frames, (double)s_usMax / 1000.0,
+                       s_visibleMax, SITH_MAX_VISIBLE_SECTORS, s_overrun, sithRender_adjoinWalkPrune, sithRender_adjoinWalkMax);
+    s_frames = s_stepsMax = s_depthMax = s_visibleMax = s_overrun = 0;
+    s_steps = s_pruned = s_entries = 0;
+    s_us = s_usMax = 0;
+}
 
 void sithRender_RenderDebugLight(flex_t intensity, rdVector3* pos)
 {
@@ -261,6 +506,7 @@ void sithRender_Close()
 #ifdef SITHRENDER_LEIA_LIGHTING
     sithLeiaLighting_Free(NULL);
 #endif
+    sithRender_WalkFreeTable(); // Added: the adjoin walk's per-sector table
 }
 
 void sithRender_Shutdown()
@@ -271,6 +517,7 @@ void sithRender_Shutdown()
 #ifdef SITHRENDER_LEIA_LIGHTING
     sithLeiaLighting_Free(NULL);
 #endif
+    sithRender_WalkFreeTable(); // Added
 }
 
 void sithRender_SetRenderFlags(int flags)
@@ -435,6 +682,7 @@ void sithRender_Draw()
     rdCamera_ClearLights(rdCamera_g_pCurCamera);
     //printf("------\n");
     sithRender_adjoinSafeguard = 0; // Added: safeguard
+    sithRender_WalkBeginFrame();    // Added: adjoin walk prune + stats
 
     // Added: noclip
     if (!(g_debugmodeFlags & DEBUGFLAG_NOCLIP)) {
@@ -541,6 +789,8 @@ void sithRender_Draw()
         }
     }
 #endif
+    sithRender_WalkEndFrame(); // Added: r_adjoinWalkStats
+
 #ifdef TARGET_TWL
     int testClipEnd = stdPlatform_GetTimeMsec();
 #endif
@@ -777,6 +1027,12 @@ void sithRender_BuildVisibleSectorList(SithSector *pSector, rdClipFrustum *pFrus
     // Added: noclip
     if (sithPlayer_bNoClippingRend) return;
     
+    // Added: a re-entry through a window inside one already walked this frame adds nothing
+    if (!sithRender_WalkEnter(pSector, pFrustrum, prevAdjoinDistAdd))
+        return;
+    if (depth > sithRender_walkMaxDepth)
+        sithRender_walkMaxDepth = depth;
+
     v45 = pSector->clipVisited;
 
     // Clip visited hardening
@@ -800,8 +1056,8 @@ void sithRender_BuildVisibleSectorList(SithSector *pSector, rdClipFrustum *pFrus
         }
 
         // Added
-        if (++sithRender_adjoinSafeguard >= 0x100000) {
-            stdPlatform_Printf("Hit safeguard...\n");
+        if (++sithRender_adjoinSafeguard >= sithRender_adjoinWalkMax) {
+            sithRender_WalkOverrun(); // Added: r_adjoinWalkMax, one line per 5 s
             break;
         }
 
@@ -1144,8 +1400,8 @@ void sithRender_NoClip(SithSector *sector, rdClipFrustum *frustumArg, flex_t pre
         }
 
         // Added: safeguard
-        if (++sithRender_adjoinSafeguard >= 0x100000) {
-            stdPlatform_Printf("Hit safeguard...\n");
+        if (++sithRender_adjoinSafeguard >= sithRender_adjoinWalkMax) {
+            sithRender_WalkOverrun(); // Added: r_adjoinWalkMax, one line per 5 s
             break;
         }
 
@@ -1384,8 +1640,8 @@ void sithRender_KindaClip(SithSector *sector, rdClipFrustum *frustumArg, flex_t 
         }
 
         // Added: safeguard
-        if (++sithRender_adjoinSafeguard >= 0x100000) {
-            stdPlatform_Printf("Hit safeguard...\n");
+        if (++sithRender_adjoinSafeguard >= sithRender_adjoinWalkMax) {
+            sithRender_WalkOverrun(); // Added: r_adjoinWalkMax, one line per 5 s
             break;
         }
 
