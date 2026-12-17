@@ -88,6 +88,16 @@ for (int i = 0; i < strlen(tmp_filepath); i++)
             char errtmp[256];
             snprintf(errtmp, 256, "Failed to read file `%s`!\n", filepath);
             stdEmbeddedRes_errmsg(errtmp);
+            // Added: release the buffer and the handle. On Windows the "r"
+            // (text mode) read of any binary or CRLF file always comes up
+            // short, and stdGob_FileOpen probes every file through here, so
+            // each cutscene start leaked two whole copies of its loose .smk
+            // plus two FILE handles (about 145 MB per three JK1 levels).
+            free(file_contents);
+            fclose(f);
+            if (pOutSz) {
+                *pOutSz = 0;
+            }
             return NULL;
         }
         file_contents[len] = 0;
@@ -199,6 +209,16 @@ retry_file:
             char errtmp[256];
             snprintf(errtmp, 256, "Failed to read file `%s`!\n", filepath);
             stdEmbeddedRes_errmsg(errtmp);
+            // Added: release the buffer and the handle. On Windows the "r"
+            // (text mode) read of any binary or CRLF file always comes up
+            // short, and stdGob_FileOpen probes every file through here, so
+            // each cutscene start leaked two whole copies of its loose .smk
+            // plus two FILE handles (about 145 MB per three JK1 levels).
+            free(file_contents);
+            fclose(f);
+            if (pOutSz) {
+                *pOutSz = 0;
+            }
             return NULL;
         }
         file_contents[len] = 0;
