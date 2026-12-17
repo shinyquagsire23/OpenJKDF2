@@ -669,7 +669,8 @@ void sithCogFunction_GetThingTemplateCount(sithCog *pCog)
     if ( v2 )
     {
         template_count = 0;
-        for (int i = 0; i < v1->numThings; i++ )
+        // numThings is the highest occupied index; numThingsLoaded is the allocated length.
+        for (int i = 0; i <= v1->numThings && i < v1->numThingsLoaded; i++)
         {
             SithThing* thing = &v1->aThings[i];
             if ( thing->type && thing->type != SITH_THING_CORPSE && thing->pTemplate == v2 )
