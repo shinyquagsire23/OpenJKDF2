@@ -1,8 +1,9 @@
 uniform sampler2D tex;
 uniform sampler2D tex2;
 uniform sampler2D tex3;
-uniform vec2 iResolution;
+uniform float param1;
 uniform float param2;
+uniform float param3;
 in vec2 f_uv;
 out vec4 fragColor;
 
@@ -70,22 +71,22 @@ void accumSsaoTap(float cd, vec3 p, float r, float scale, float rawSample, inout
     count += at;
 }
 
-float SSAO(vec2 fragCoord, float cd)
+float SSAO(ivec2 halfPx, ivec2 fullPx, vec2 centerUv, vec2 invFullRes, float cd)
 {
     float screenRadius = (0.5 * AOradius / 0.53135) / max(cd, 1e-4);
-    vec2 radiusUv = vec2(screenRadius * (iResolution.y / iResolution.x), screenRadius);
+    vec2 radiusUv = vec2(screenRadius * (invFullRes.x / invFullRes.y), screenRadius);
 
-    // Decode packed view-space XY normal from RG8 and reconstruct hemisphere Z.
-    vec2 nxy = texture(tex2, f_uv).rg * 2.0 - 1.0;
+    // Exact integer texelFetch avoids half-res UV landing on full-res GL_NEAREST texel boundaries.
+    vec2 nxy = texelFetch(tex2, fullPx, 0).rg * 2.0 - 1.0;
     vec3 normal = normalize(vec3(nxy, -sqrt(max(1e-4, 1.0 - dot(nxy, nxy)))));
-    vec3 rvec = texture(tex3, fragCoord * 0.25).rgb;
+    vec3 rvec = texelFetch(tex3, halfPx & ivec2(3), 0).rgb;
 
     vec3 tangent = normalize(rvec - normal * dot(rvec, normal));
     vec3 bitangent = cross(normal, tangent);
     mat3 tbn = mat3(tangent, bitangent, normal);
 
     // Parallel closed-form LCG jumps (bit-identical to 8 sequential Visual Studio rand() steps from uhash(1117)=3281014653u).
-    uvec2 q = uvec2(ivec2(fragCoord));
+    uvec2 q = uvec2(halfPx);
     uint s0 = uhash(q.x + uhash(q.y + 3281014653u));
 
     float r0 = lcgFrand(s0, 0x000343fdu, 0x00269ec3u);
@@ -106,15 +107,15 @@ float SSAO(vec2 fragCoord, float cd)
     vec3 p6 = (tbn * K6) * r6;
     vec3 p7 = (tbn * K7) * r7;
 
-    // Issue all 8 independent depth fetches back-to-back so the GPU bundles them into a single sample clause.
-    float raw0 = texture(tex, f_uv + p0.xy * radiusUv).r;
-    float raw1 = texture(tex, f_uv + p1.xy * radiusUv).r;
-    float raw2 = texture(tex, f_uv + p2.xy * radiusUv).r;
-    float raw3 = texture(tex, f_uv + p3.xy * radiusUv).r;
-    float raw4 = texture(tex, f_uv + p4.xy * radiusUv).r;
-    float raw5 = texture(tex, f_uv + p5.xy * radiusUv).r;
-    float raw6 = texture(tex, f_uv + p6.xy * radiusUv).r;
-    float raw7 = texture(tex, f_uv + p7.xy * radiusUv).r;
+    // Issue all 8 independent depth fetches anchored around centerUv (exact center of fullPx).
+    float raw0 = texture(tex, centerUv + p0.xy * radiusUv).r;
+    float raw1 = texture(tex, centerUv + p1.xy * radiusUv).r;
+    float raw2 = texture(tex, centerUv + p2.xy * radiusUv).r;
+    float raw3 = texture(tex, centerUv + p3.xy * radiusUv).r;
+    float raw4 = texture(tex, centerUv + p4.xy * radiusUv).r;
+    float raw5 = texture(tex, centerUv + p5.xy * radiusUv).r;
+    float raw6 = texture(tex, centerUv + p6.xy * radiusUv).r;
+    float raw7 = texture(tex, centerUv + p7.xy * radiusUv).r;
 
     float li = 0.0;
     float count = 0.0;
@@ -132,7 +133,10 @@ float SSAO(vec2 fragCoord, float cd)
 
 void main(void)
 {
-    float rawDepth = texture(tex, f_uv).r;
+    // param1 = 1.0 / fullDepthW, param3 = 1.0 / fullDepthH.
+    ivec2 halfPx = ivec2(gl_FragCoord.xy);
+    ivec2 fullPx = halfPx * 2;
+    float rawDepth = texelFetch(tex, fullPx, 0).r;
     if (rawDepth >= 0.5)
     {
         // Untouched/cleared depth: unoccluded (1.0). When param2 == 1.0 (POV weapon overlay pass),
@@ -141,9 +145,10 @@ void main(void)
         return;
     }
 
-    vec2 fragCoord = f_uv * iResolution.xy;
+    vec2 invFullRes = vec2(param1, param3);
+    vec2 centerUv = (vec2(fullPx) + vec2(0.5)) * invFullRes;
     float d = reconstructOriginalZ(rawDepth);
-    float ao = 0.7 * SSAO(fragCoord, d);
+    float ao = 0.7 * SSAO(halfPx, fullPx, centerUv, invFullRes, d);
     float color = mix(1.0, ao, 1.0 - smoothstep(0.0, 0.99, d * d * 1e-9));
 
     color = Cubic(color);

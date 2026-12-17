@@ -859,16 +859,16 @@ int init_resources()
     glGenBuffers(1, &menu_vbo_all);
     glGenBuffers(1, &menu_ibo_triangle);
 
-    // Static immutable NDC+UV fullscreen triangle strip quad (clockwise winding to survive GL_FRONT cull).
-    static const float kPostQuadVerts[4 * 4] = {
+    // Static immutable NDC+UV oversized fullscreen triangle (clockwise winding to survive GL_FRONT cull,
+    // with zero interior diagonal edge across the viewport).
+    static const float kPostTriVerts[3 * 4] = {
         -1.0f, -1.0f, 0.0f, 0.0f,
-        -1.0f,  1.0f, 0.0f, 1.0f,
-         1.0f, -1.0f, 1.0f, 0.0f,
-         1.0f,  1.0f, 1.0f, 1.0f
+        -1.0f,  3.0f, 0.0f, 2.0f,
+         3.0f, -1.0f, 2.0f, 0.0f
     };
     glGenBuffers(1, &post_quad_vbo);
     glBindBuffer(GL_ARRAY_BUFFER, post_quad_vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(kPostQuadVerts), kPostQuadVerts, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(kPostTriVerts), kPostTriVerts, GL_STATIC_DRAW);
 
     has_initted = true;
     return true;
@@ -2770,7 +2770,7 @@ static void std3D_DrawPostPass(const std3DSimpleTexStage* pStage, std3DIntermedi
     if (pStage->uniform_param3 >= 0)
         glUniform1f(pStage->uniform_param3, (float)param3);
 
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo, GLuint texId, GLuint texId2, GLuint texId3, flex_t param1, flex_t param2, flex_t param3, int gen_mips)
@@ -2960,17 +2960,19 @@ void std3D_DrawSceneFbo()
     }
     else
     {
+        float invFullW = 1.0f / (float)(std3D_pFb->w > 0 ? std3D_pFb->w : 1);
+        float invFullH = 1.0f / (float)(std3D_pFb->h > 0 ? std3D_pFb->h : 1);
         if (!std3D_pFb->bWorldSsaoComputed)
         {
             glDisable(GL_BLEND);
-            std3D_DrawPostPass(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, 0.0f, 0.0f, 0.0f);
+            std3D_DrawPostPass(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, invFullW, 0.0f, invFullH);
         }
         else if (std3D_pFb->bPovDrawnAfterClear)
         {
             // Overlay POV weapon SSAO onto the pre-Z-clear world SSAO buffer where depthTex < 0.5.
             glEnable(GL_BLEND);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            std3D_DrawPostPass(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, 0.0f, 1.0f, 0.0f);
+            std3D_DrawPostPass(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, invFullW, 1.0f, invFullH);
         }
 
         // 2-pass separable 9-tap H + V Gaussian blur on half-res R8 SSAO buffer
@@ -3414,7 +3416,9 @@ int std3D_ClearZBuffer()
             glDepthMask(GL_FALSE);
             glCullFace(GL_FRONT);
             std3D_DisableWorldVboAttribs();
-            std3D_DrawSimpleTex(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, 0.0f, 0.0f, 0.0f, 0);
+            float invFullW = 1.0f / (float)(std3D_pFb->w > 0 ? std3D_pFb->w : 1);
+            float invFullH = 1.0f / (float)(std3D_pFb->h > 0 ? std3D_pFb->h : 1);
+            std3D_DrawSimpleTex(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, invFullW, 0.0f, invFullH, 0);
 
             std3D_BindWorldVboAttribs();
 
