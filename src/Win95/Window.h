@@ -79,8 +79,11 @@ void Window_GetWindowSizePoints(int* outW, int* outH);
 int Window_EnumDisplayModes(WindowDisplayMode* outModes, int maxModes, int includeHz);
 
 
-extern int Window_lastXRel;
-extern int Window_lastYRel;
+extern stdControlAxisValue_t Window_lastXRel;
+extern stdControlAxisValue_t Window_lastYRel;
+#ifdef SDL2_RENDER
+void Window_ClearMouseMotion(void);
+#endif
 extern int Window_lastSampleMs;
 extern int Window_bMouseLeft;
 extern int Window_bMouseRight;
