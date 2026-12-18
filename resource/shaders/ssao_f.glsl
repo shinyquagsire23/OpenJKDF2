@@ -63,11 +63,16 @@ float encodeThresholdDepth(float targetZ)
     return zPos / (1.0 + 2.0 * zPos);
 }
 
+// Raw-depth tolerance of 2 DEPTH24 ULPs. Raw depth approaches 0.5 hyperbolically, so near the far plane
+// (horizon/ceiling sky is pinned there) one ULP spans far more than AOradius in originalZ, and an unbiased
+// compare turns quantization rounding into per-pixel noise. Negligible at normal range.
+const float kRawDepthBias = 2.0 / 16777215.0;
+
 void accumSsaoTap(float cd, vec3 p, float r, float scale, float rawSample, inout float li, inout float count)
 {
     float dm1 = r * scale - 1.0;
     float at = dm1 * dm1;
-    li += step(encodeThresholdDepth(cd + p.z * AOradius), rawSample) * at;
+    li += step(encodeThresholdDepth(cd + p.z * AOradius) - kRawDepthBias, rawSample) * at;
     count += at;
 }
 
