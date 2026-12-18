@@ -1893,7 +1893,7 @@ void jkPlayer_ResetPowers()
 
 int jkPlayer_WriteConfSwap(jkPlayerInfo* unk, int a2, char *a3)
 {
-    int v3; // ebx
+    int wasOpen;
     int v4; // edx
     char *v5; // ebp
     int v7; // eax
@@ -1901,13 +1901,12 @@ int jkPlayer_WriteConfSwap(jkPlayerInfo* unk, int a2, char *a3)
     int v9; // ebp
     char *v10; // edi
     int *v11; // esi
-    int v12; // [esp+10h] [ebp-A4h]
+    int result = 1;
     char v13[32]; // [esp+14h] [ebp-A0h] BYREF
     char v14[128]; // [esp+34h] [ebp-80h] BYREF
 
-    v3 = sithControl_IsOpen();
-    v12 = v3;
-    if ( v3 )
+    wasOpen = sithControl_IsOpen();
+    if ( wasOpen )
         sithControl_Close();
     jkPlayer_ReadConf(jkPlayer_playerShortName);
     v4 = 0;
@@ -1915,7 +1914,10 @@ int jkPlayer_WriteConfSwap(jkPlayerInfo* unk, int a2, char *a3)
     {
 LABEL_8:
         if ( jkPlayer_setNumCutscenes >= 32 )
-            return 0;
+        {
+            result = 0;
+            goto restoreControls;
+        }
         _strncpy(&jkPlayer_cutscenePath[32 * jkPlayer_setNumCutscenes], a3, 0x1Fu);
         v7 = jkPlayer_setNumCutscenes;
         v8 = 32 * jkPlayer_setNumCutscenes;
@@ -1952,8 +1954,6 @@ LABEL_8:
             }
             stdConffile_CloseWrite();
         }
-        if ( v3 )
-            sithControl_Open();
     }
     else
     {
@@ -1963,13 +1963,14 @@ LABEL_8:
             ++v4;
             v5 += 32;
             if ( v4 >= jkPlayer_setNumCutscenes )
-            {
-                v3 = v12;
                 goto LABEL_8;
-            }
         }
     }
-    return 1;
+restoreControls:
+    // Duplicate and full lists also pass through here after reading the profile.
+    if ( wasOpen )
+        sithControl_Open();
+    return result;
 }
 
 int jkPlayer_WriteCutsceneConf()
