@@ -42,7 +42,7 @@ void sithItem_SetItemTaken(SithThing *pItem, SithThing *pSrcThing, int bNoMultiS
     if (sithNet_isMulti && !bNoMultiSync)
     {
         sithDSSThing_Take(pItem, pSrcThing, 255);
-        if (Main_bMotsCompat) {
+        if (Main_bMotsCompat && !sithNet_isServer) {
             if (pItem->collide == SITH_COLLIDE_SPHERE) {
                 pItem->collide = SITH_COLLIDE_NONE;
                 pItem->flags = pItem->flags | SITH_TF_10;
@@ -97,16 +97,37 @@ void sithItem_DestroyItem(SithThing *pItem)
 {
     if ( sithNet_isMulti && !sithNet_isServer )
     {
+        // Added: dynamic non-respawning pickups (backpacks, Force-Pulled guns)
+        // normally expire on the host, but if the host missed their creation,
+        // destroyed them out-of-sector, or dropped the removal, setting
+        // msecLifeLeft = 0 leaves them on screen forever. Wait one 5 s grace
+        // window (reset when a state sync arrives with msecLifeLeft > 0), then
+        // clean up. The window is longer than the host's 3 s in-view extension,
+        // so one late or missing extension sync does not remove a live pickup.
+        if ( !(pItem->itemParams.flags & SITH_ITEM_RESPAWN_MP) && (((uint32_t)pItem->guid >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS )
+        {
+            if ( !pItem->itemParams.field_1E )
+            {
+                pItem->itemParams.field_1E = 1;
+                pItem->msecLifeLeft = 5000;
+                return;
+            }
+            sithThing_DestroyThing(pItem);
+            return;
+        }
         pItem->msecLifeLeft = 0;
         return;
     }
 
     // TODO verify this, it was kinda weird
     if ( !pItem->itemParams.sector
-         || !sithNet_isMulti && !(pItem->itemParams.flags & SITH_ITEM_RESPAWN_SP)
-         || sithNet_isMulti && !(pItem->itemParams.flags & SITH_ITEM_RESPAWN_MP))
+         || (!sithNet_isMulti && !(pItem->itemParams.flags & SITH_ITEM_RESPAWN_SP))
+         || (sithNet_isMulti && !(pItem->itemParams.flags & SITH_ITEM_RESPAWN_MP)))
     {
-        if ( pItem->renderFrame + 1 == jkPlayer_currentTickIdx )
+        // Added: in multiplayer, never keep an unpickupable (collide ==
+        // SITH_COLLIDE_NONE) item alive just because the host is looking at it.
+        // Single player keeps the original rule: JK.EXE extends any item in view.
+        if ( (!sithNet_isMulti || pItem->collide != SITH_COLLIDE_NONE) && pItem->renderFrame + 1 == jkPlayer_currentTickIdx )
             pItem->msecLifeLeft = 3000;
         else
             sithThing_DestroyThing(pItem);
@@ -131,8 +152,18 @@ void sithItem_DestroyItem(SithThing *pItem)
 
     if ( sithMessage_g_outputstream )
     {
-        sithDSSThing_UpdateState(pItem, -1, 255);
-        sithDSSThing_Pos(pItem, -1, 1);
+        // Added: expired destruction only needs one DSS_DESTROYTHING; sending
+        // UpdateState followed by a reliable Pos is redundant and skips GUID
+        // tombstoning on peers.
+        if ( pItem->flags & SITH_TF_DESTROYED )
+        {
+            sithDSSThing_DestroyThing(pItem->guid, -1);
+        }
+        else
+        {
+            sithDSSThing_UpdateState(pItem, -1, 255);
+            sithDSSThing_Pos(pItem, -1, 1);
+        }
     }
 }
 
