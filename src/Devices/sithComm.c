@@ -200,7 +200,11 @@ int sithComm_SendMsgToPlayer(SithMessage *pMessage, int idTo, int outstream, int
             }
             ++sithComm_idk2;
             v20 = pMessage->netMsg.field_14;
-            _memcpy(&sithComm_MsgTmpBuf[idx_], pMessage, sizeof(SithMessage));
+            // Altered: copy into the slot the search found, as retail does (JK.EXE 004E1A99 indexes
+            // with the free slot, or with the oldest one when all 32 are full, via idx = idx_ above).
+            // idx_ overwrote the oldest unacknowledged reliable message whenever a free slot
+            // existed, so that message was never resent.
+            _memcpy(&sithComm_MsgTmpBuf[idx], pMessage, sizeof(SithMessage));
             if ( !v20 )
 LABEL_35:
                 pMessage->netMsg.msgId = 0;
