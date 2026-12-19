@@ -155,7 +155,11 @@ void sithDSSThing_UpdateState(SithThing *pThing, int toID, int outstream)
         NETMSG_PUSHS16(pThing->puppet->field_0);
         NETMSG_PUSHS16(pThing->puppet->field_4);
     }
-    NETMSG_PUSHS32(pThing->light);
+    // Added: send light as a float. Retail does (fld/fstp at 0x004F34EC in
+    // JK.EXE), and ProcessStateUpdate reads it with NETMSG_POPF32. PUSHS32
+    // converted it to an integer, so clients saw 0.35 as 0 and 1.0 as a
+    // denormal: every light this message synced went dark remotely.
+    NETMSG_PUSHF32(pThing->light);
     switch ( pThing->type )
     {
         case SITH_THING_ACTOR:
