@@ -16,6 +16,8 @@ jobs:
       with:
         submodules: recursive
       name: Checkout
+    - name: Test universal bundle assembly
+      run: sh packaging/tests/macos-universal.sh
     - name: Install Packages
       run: |
           set -e
