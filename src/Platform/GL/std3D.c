@@ -1939,18 +1939,17 @@ void std3D_DrawMenu()
 #ifdef STD3D_SUPPORTS_HD_ASSETS
     if (jkGuiRend_HasVisiblePngMenuBg())
     {
+        // Emitting quads can flush the batch on texture changes
+        // or when capacity is reached, so enable RGBA mode first.
+        if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+        {
+            glUniform1i(programMenu_uniform_rgbaMode, 1);
+            rgbaModeActive = 1;
+        }
         rgbaBatch.curTex = 0;
         rgbaBatch.quadCount = 0;
         jkGuiRend_EmitMenuBackground(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
-        if (rgbaBatch.quadCount > 0)
-        {
-            if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
-            {
-                glUniform1i(programMenu_uniform_rgbaMode, 1);
-                rgbaModeActive = 1;
-            }
-            std3D_FlushMenuRgbaBatch(&rgbaBatch);
-        }
+        std3D_FlushMenuRgbaBatch(&rgbaBatch);
     }
 #endif
 
@@ -2047,18 +2046,17 @@ void std3D_DrawMenu()
 #ifdef STD3D_SUPPORTS_HD_ASSETS
     if (jkGuiRend_HasVisiblePngFontGlyphs())
     {
+        // Emitting quads can flush the batch on texture changes
+        // or when capacity is reached, so enable RGBA mode first.
+        if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+        {
+            glUniform1i(programMenu_uniform_rgbaMode, 1);
+            rgbaModeActive = 1;
+        }
         rgbaBatch.curTex = 0;
         rgbaBatch.quadCount = 0;
         jkGuiRend_EmitPngFontGlyphs(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
-        if (rgbaBatch.quadCount > 0)
-        {
-            if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
-            {
-                glUniform1i(programMenu_uniform_rgbaMode, 1);
-                rgbaModeActive = 1;
-            }
-            std3D_FlushMenuRgbaBatch(&rgbaBatch);
-        }
+        std3D_FlushMenuRgbaBatch(&rgbaBatch);
     }
 #endif
     if (programMenu_uniform_rgbaMode >= 0 && rgbaModeActive)
