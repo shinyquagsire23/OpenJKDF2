@@ -341,11 +341,22 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
         if (x1 <= x0 || y1 <= y0)
             return 1;
 
+        rdRect dirty = {x0, y0, x1 - x0, y1 - y0};
+#ifdef NO_JK_MMAP
+        if (vbuf->usageFlags & STDVBUFFER_USAGE_ALL_ZERO)
+        {
+            std3D_InvalidateVBufferComposite(vbuf, &dirty);
+            return 1;
+        }
+#endif
         size_t spanBytes = (size_t)(x1 - x0) * bytesPerPixel;
         for (int y = y0; y < y1; y++)
             stdPlatform_Memset32(&dstPixels[(size_t)y * dstStride + (size_t)x0 * bytesPerPixel], 0, spanBytes);
 
-        rdRect dirty = {x0, y0, x1 - x0, y1 - y0};
+#ifdef NO_JK_MMAP
+        if (x0 == 0 && y0 == 0 && x1 == (int)vbuf->format.width && y1 == (int)vbuf->format.height)
+            vbuf->usageFlags |= STDVBUFFER_USAGE_ALL_ZERO;
+#endif
         std3D_InvalidateVBufferComposite(vbuf, &dirty);
         stdDisplay_VBufferMarkDirty(vbuf, &dirty);
         return 1;
@@ -370,6 +381,16 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
 
     if (iEnd <= iStart || jEnd <= jStart)
         return 1;
+
+    rdRect dirty = {dstRect.x + iStart, dstRect.y + jStart, iEnd - iStart, jEnd - jStart};
+#ifdef NO_JK_MMAP
+    if (vbuf2 && (vbuf2->usageFlags & STDVBUFFER_USAGE_OFFSCREEN_3D) && !has_alpha)
+    {
+        rdRect clippedSrc = {rect->x + iStart, rect->y + jStart, iEnd - iStart, jEnd - jStart};
+        if (std3D_RecordVBufferComposite(vbuf, vbuf2, dirty.x, dirty.y, &clippedSrc))
+            return 1;
+    }
+#endif
 
     uint8_t* selfCopyBuf = NULL;
     if (dstPixels == srcPixels)
@@ -458,16 +479,31 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
     if (selfCopyBuf)
         STD_FREE(selfCopyBuf);
 
-    rdRect dirty = {dstRect.x + iStart, dstRect.y + jStart, iEnd - iStart, jEnd - jStart};
 #ifdef NO_JK_MMAP
     if (vbuf2 && (vbuf2->usageFlags & STDVBUFFER_USAGE_OFFSCREEN_3D))
     {
-        rdRect clippedSrc = {rect->x + iStart, rect->y + jStart, iEnd - iStart, jEnd - jStart};
-        std3D_RecordVBufferComposite(vbuf, vbuf2, dirty.x, dirty.y, &clippedSrc);
+        if (has_alpha)
+        {
+            rdRect clippedSrc = {rect->x + iStart, rect->y + jStart, iEnd - iStart, jEnd - jStart};
+            std3D_RecordVBufferComposite(vbuf, vbuf2, dirty.x, dirty.y, &clippedSrc);
+        }
     }
     else if (!has_alpha)
     {
         std3D_InvalidateVBufferComposite(vbuf, &dirty);
+    }
+
+    if (vbuf2 && (vbuf2->usageFlags & STDVBUFFER_USAGE_ALL_ZERO))
+    {
+        if (!has_alpha && dirty.x == 0 && dirty.y == 0 &&
+            dirty.width == (int)vbuf->format.width && dirty.height == (int)vbuf->format.height)
+        {
+            vbuf->usageFlags |= STDVBUFFER_USAGE_ALL_ZERO;
+        }
+    }
+    else
+    {
+        vbuf->usageFlags &= ~STDVBUFFER_USAGE_ALL_ZERO;
     }
 #endif
     stdDisplay_VBufferMarkDirty(vbuf, &dirty);
@@ -499,6 +535,17 @@ int stdDisplay_VBufferFill(tVBuffer *vbuf, int fillColor, rdRect *rect)
 
     uint32_t dstStride = vbuf->format.rowSize;
     uint32_t bpp = vbuf->format.format.bpp ? vbuf->format.format.bpp : 8;
+    int isZeroFill = (bpp == 16) ? (((uint16_t)fillColor) == 0) : (((uint8_t)fillColor) == 0);
+    int isFullFill = (x0 == 0 && y0 == 0 && x1 == (int)vbuf->format.width && y1 == (int)vbuf->format.height);
+    rdRect dirty = {x0, y0, x1 - x0, y1 - y0};
+
+#ifdef NO_JK_MMAP
+    if (isZeroFill && (vbuf->usageFlags & STDVBUFFER_USAGE_ALL_ZERO))
+    {
+        std3D_InvalidateVBufferComposite(vbuf, &dirty);
+        return 1;
+    }
+#endif
 
     if (bpp == 16)
     {
@@ -517,7 +564,17 @@ int stdDisplay_VBufferFill(tVBuffer *vbuf, int fillColor, rdRect *rect)
             stdPlatform_Memset32(&dstPixels[(size_t)y * dstStride + (size_t)x0], (uint8_t)fillColor, span);
     }
 
-    rdRect dirty = {x0, y0, x1 - x0, y1 - y0};
+#ifdef NO_JK_MMAP
+    if (isZeroFill)
+    {
+        if (isFullFill)
+            vbuf->usageFlags |= STDVBUFFER_USAGE_ALL_ZERO;
+    }
+    else
+    {
+        vbuf->usageFlags &= ~STDVBUFFER_USAGE_ALL_ZERO;
+    }
+#endif
     std3D_InvalidateVBufferComposite(vbuf, &dirty);
     stdDisplay_VBufferMarkDirty(vbuf, &dirty);
     return 1;
@@ -617,6 +674,9 @@ int stdDisplay_VBufferResize(tVBuffer* pVBuf, uint32_t width, uint32_t height)
     pVBuf->format.rowSize = surface->pitch;
     pVBuf->format.rowWidth = (bpp == 8) ? surface->pitch : width;
     pVBuf->format.size = surface->pitch * height;
+#ifdef NO_JK_MMAP
+    pVBuf->usageFlags |= STDVBUFFER_USAGE_ALL_ZERO;
+#endif
     stdDisplay_VBufferMarkDirty(pVBuf, NULL);
     return 1;
 }
@@ -697,6 +757,9 @@ tVBuffer* stdDisplay_VBufferNew(tRasterInfo *fmt, int create_ddraw_surface, int 
     }
 
     out->sdlSurface = surface;
+#ifdef NO_JK_MMAP
+    out->usageFlags |= STDVBUFFER_USAGE_ALL_ZERO;
+#endif
     stdDisplay_VBufferMarkDirty(out, NULL);
     return out;
 }
@@ -705,6 +768,10 @@ int stdDisplay_VBufferLock(tVBuffer *buf)
 {
     if (!buf)
         return 0;
+
+#ifdef NO_JK_MMAP
+    buf->usageFlags &= ~STDVBUFFER_USAGE_ALL_ZERO;
+#endif
 
     if (buf->sdlSurface)
     {

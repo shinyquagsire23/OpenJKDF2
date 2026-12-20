@@ -804,6 +804,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 texture->displacement_factor = 0.0;
                 texture->displacement_data = NULL;
                 texture->albedo_data = NULL;
+                texture->has_alpha = 0;
 
                 return 0;
             }
@@ -943,6 +944,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         std3D_StoreTextureCacheSlot(slot, texture, image_texture, vbuf);
 
         texture->is_16bit = 1;
+        texture->has_alpha = (entry->albedo_hasAlpha != 0 || albedo_factor[3] < 0.999f) ? 1 : 0;
         texture->texture_loaded = 1;
 
         glBindTexture(GL_TEXTURE_2D, worldpal_texture);

@@ -1,21 +1,22 @@
 uniform sampler2D tex;
-uniform vec2 iResolution;
+#ifdef TEXFBO_ADD_TEX2
+uniform sampler2D tex2;
+#endif
 uniform float param1;
 uniform float param2;
 uniform float param3;
-in vec4 f_color;
 in vec2 f_uv;
-in vec3 f_coord;
 out vec4 fragColor;
 
 void main(void)
 {
-    vec4 sampled_color = texture(tex, f_uv);
-    vec4 vertex_color = f_color;
-    vec4 blend = vec4(param2, param2, param2, param1);
-
-    fragColor = sampled_color * vertex_color * blend;
-    fragColor.rgb = pow(fragColor.rgb, vec3(1.0/param3));
-    fragColor.rgba = clamp(fragColor.rgba, 0.0, 1.0);
-    //fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 c = texture(tex, f_uv) * vec4(param2, param2, param2, param1);
+#ifdef TEXFBO_ADD_TEX2
+    c.rgb += texture(tex2, f_uv).rgb;
+#endif
+    if (param3 != 1.0)
+    {
+        c.rgb = pow(max(c.rgb, vec3(0.0)), vec3(1.0 / param3));
+    }
+    fragColor = clamp(c, 0.0, 1.0);
 }

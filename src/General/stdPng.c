@@ -87,6 +87,88 @@ static void stdPng_CloseStream(stdPngReadStream* stream)
         stream->hsFile = 0;
     }
 }
+
+#if !defined(_WIN32)
+#include <dirent.h>
+
+typedef struct stdPngDirCacheEntry
+{
+    const char* prefix;
+    size_t prefixLen;
+    int state; // -1 = unchecked, 0 = missing, 1 = exists
+    char resolvedDir[128];
+} stdPngDirCacheEntry;
+
+static stdPngDirCacheEntry stdPng_aLooseDirCache[] = {
+    { "RESOURCE/ui/bm/",  15, -1, {0} },
+    { "RESOURCE/ui/sft/", 16, -1, {0} },
+};
+
+static FILE* stdPng_TryOpenLooseCached(const char* name, int* outHandled)
+{
+    *outHandled = 0;
+    for (size_t i = 0; i < sizeof(stdPng_aLooseDirCache) / sizeof(stdPng_aLooseDirCache[0]); i++)
+    {
+        stdPngDirCacheEntry* entry = &stdPng_aLooseDirCache[i];
+        if (__strnicmp(name, entry->prefix, entry->prefixLen) != 0)
+            continue;
+
+        *outHandled = 1;
+        if (entry->state < 0)
+        {
+            char dirTmp[64];
+            char resolvedTmp[128];
+            memcpy(dirTmp, entry->prefix, entry->prefixLen - 1);
+            dirTmp[entry->prefixLen - 1] = '\0';
+            entry->state = 0;
+            if (casepath(dirTmp, resolvedTmp))
+            {
+                DIR* d = opendir(resolvedTmp);
+                if (d)
+                {
+                    closedir(d);
+                    stdString_SafeStrCopy(entry->resolvedDir, resolvedTmp, sizeof(entry->resolvedDir));
+                    entry->state = 1;
+                }
+            }
+        }
+
+        if (entry->state == 0)
+            return NULL;
+
+        const char* subPath = name + entry->prefixLen;
+        char candidate[384];
+        stdString_snprintf(candidate, sizeof(candidate), "%s/%s", entry->resolvedDir, subPath);
+        return fcaseopen(candidate, "rb");
+    }
+    return NULL;
+}
+#endif
+
+static int stdPng_OpenStream(stdPngReadStream* stream, const char* name)
+{
+    stream->fp = NULL;
+    stream->hsFile = 0;
+
+#if !defined(_WIN32)
+    int handled = 0;
+    stream->fp = stdPng_TryOpenLooseCached(name, &handled);
+    if (!handled)
+        stream->fp = fcaseopen(name, "rb");
+#else
+    stream->fp = fcaseopen(name, "rb");
+#endif
+
+    if (!stream->fp && std_g_pHS && std_g_pHS->fileOpen)
+    {
+        const char* relPath = name;
+        if (!__strnicmp(relPath, "RESOURCE/", 9) || !__strnicmp(relPath, "RESOURCE\\", 9))
+            relPath += 9;
+        stream->hsFile = std_g_pHS->fileOpen(relPath, "rb");
+    }
+
+    return (stream->fp != NULL || stream->hsFile != 0);
+}
 #endif
 
 int stdPng_LoadFromPath(
@@ -108,18 +190,7 @@ int stdPng_LoadFromPath(
         return 0;
 
     stdPngReadStream stream;
-    stream.fp = fcaseopen(name, "rb");
-    stream.hsFile = 0;
-
-    if (!stream.fp && std_g_pHS && std_g_pHS->fileOpen)
-    {
-        const char* relPath = name;
-        if (!__strnicmp(relPath, "RESOURCE/", 9) || !__strnicmp(relPath, "RESOURCE\\", 9))
-            relPath += 9;
-        stream.hsFile = std_g_pHS->fileOpen(relPath, "rb");
-    }
-
-    if (!stream.fp && !stream.hsFile)
+    if (!stdPng_OpenStream(&stream, name))
         return 0;
 
     png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
@@ -207,44 +278,112 @@ int stdPng_LoadAsRgba(
     if (outHasAlpha) *outHasAlpha = 0;
     if (outRgbaData) *outRgbaData = NULL;
 
-    int w = 0, h = 0, hasAlpha = 0;
-    uint8_t* raw = NULL;
-    if (!stdPng_LoadFromPath(name, &w, &h, &hasAlpha, &raw, 0))
+#ifdef STD3D_SUPPORTS_HD_ASSETS
+    if (!name || !name[0] || !outWidth || !outHeight || !outHasAlpha || !outRgbaData)
         return 0;
 
-    if (!raw || w <= 0 || h <= 0)
-    {
-        stdPng_FreeAligned(raw);
+    stdPngReadStream stream;
+    if (!stdPng_OpenStream(&stream, name))
         return 0;
-    }
 
-    size_t pixelCount = (size_t)w * (size_t)h;
-    uint8_t* rgba = (uint8_t*)STD_ALLOC(pixelCount * 4);
-    if (!rgba)
+    png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+    if (!png_ptr)
     {
-        stdPng_FreeAligned(raw);
+        stdPng_CloseStream(&stream);
         return 0;
     }
 
-    if (hasAlpha)
+    png_infop info_ptr = png_create_info_struct(png_ptr);
+    if (!info_ptr)
     {
-        memcpy(rgba, raw, pixelCount * 4);
-    }
-    else
-    {
-        for (size_t i = 0; i < pixelCount; i++)
-        {
-            rgba[i * 4 + 0] = raw[i * 3 + 0];
-            rgba[i * 4 + 1] = raw[i * 3 + 1];
-            rgba[i * 4 + 2] = raw[i * 3 + 2];
-            rgba[i * 4 + 3] = 0xFF;
-        }
+        png_destroy_read_struct(&png_ptr, NULL, NULL);
+        stdPng_CloseStream(&stream);
+        return 0;
     }
 
-    stdPng_FreeAligned(raw);
-    *outWidth = w;
-    *outHeight = h;
+    uint8_t* volatile rgba = NULL;
+    png_bytep* volatile row_ptrs = NULL;
+
+    if (setjmp(png_jmpbuf(png_ptr)))
+    {
+        stdPlatform_Printf("stdPng: Failed to read `%s`\n", name);
+        if (row_ptrs) free((void*)row_ptrs);
+        if (rgba) STD_FREE((void*)rgba);
+        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+        stdPng_CloseStream(&stream);
+        return 0;
+    }
+
+    png_set_read_fn(png_ptr, &stream, stdPng_ReadCallback);
+    png_set_sig_bytes(png_ptr, 0);
+    png_read_info(png_ptr, info_ptr);
+
+    png_uint_32 width = 0, height = 0;
+    int bit_depth = 0, color_type = 0, interlace_type = 0;
+    png_get_IHDR(png_ptr, info_ptr, &width, &height, &bit_depth, &color_type, &interlace_type, NULL, NULL);
+    if (!width || !height || width > 16384 || height > 16384)
+    {
+        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+        stdPng_CloseStream(&stream);
+        return 0;
+    }
+
+    int hasAlpha = !!(color_type & PNG_COLOR_MASK_ALPHA);
+    if (bit_depth == 16)
+        png_set_strip_16(png_ptr);
+    if (color_type == PNG_COLOR_TYPE_PALETTE)
+        png_set_palette_to_rgb(png_ptr);
+    if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8)
+        png_set_expand_gray_1_2_4_to_8(png_ptr);
+    if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS))
+    {
+        png_set_tRNS_to_alpha(png_ptr);
+        hasAlpha = 1;
+    }
+    if (color_type == PNG_COLOR_TYPE_GRAY || color_type == PNG_COLOR_TYPE_GRAY_ALPHA)
+        png_set_gray_to_rgb(png_ptr);
+    if (!hasAlpha)
+        png_set_filler(png_ptr, 0xFF, PNG_FILLER_AFTER);
+
+    png_read_update_info(png_ptr, info_ptr);
+
+    size_t rowBytes = png_get_rowbytes(png_ptr, info_ptr);
+    size_t expectedRowBytes = (size_t)width * 4;
+    if (rowBytes != expectedRowBytes)
+    {
+        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+        stdPng_CloseStream(&stream);
+        return 0;
+    }
+
+    rgba = (uint8_t*)STD_ALLOC(expectedRowBytes * (size_t)height);
+    row_ptrs = (png_bytep*)malloc(sizeof(png_bytep) * (size_t)height);
+    if (!rgba || !row_ptrs)
+    {
+        if (row_ptrs) free((void*)row_ptrs);
+        if (rgba) STD_FREE((void*)rgba);
+        png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+        stdPng_CloseStream(&stream);
+        return 0;
+    }
+
+    for (png_uint_32 y = 0; y < height; y++)
+        row_ptrs[y] = (png_bytep)(rgba + (size_t)y * expectedRowBytes);
+
+    png_read_image(png_ptr, (png_bytepp)row_ptrs);
+    free((void*)row_ptrs);
+    row_ptrs = NULL;
+
+    png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
+    stdPng_CloseStream(&stream);
+
+    *outWidth = (int)width;
+    *outHeight = (int)height;
     *outHasAlpha = hasAlpha;
-    *outRgbaData = rgba;
+    *outRgbaData = (uint8_t*)rgba;
     return 1;
+#else
+    (void)name;
+    return 0;
+#endif
 }

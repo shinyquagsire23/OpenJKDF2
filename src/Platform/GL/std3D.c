@@ -66,12 +66,57 @@ typedef struct std3DSimpleTexStage
     GLint uniform_param3;
 } std3DSimpleTexStage;
 
+#define STD3D_BLOOM_LEVELS 6
+
+#define STD3D_DEFAULT_ATTR_COORD3D 0
+#define STD3D_DEFAULT_ATTR_COLOR   1
+#define STD3D_DEFAULT_ATTR_LIGHT   2
+#define STD3D_DEFAULT_ATTR_UV      3
+
+#define STD3D_POST_ATTR_COORD2D 0
+#define STD3D_POST_ATTR_UV      1
+#define STD3D_POST_ATTR_COLOR   2
+
+#define STD3D_BIND_ATTRIBS_NONE  0
+#define STD3D_BIND_ATTRIBS_WORLD 1
+#define STD3D_BIND_ATTRIBS_POST  2
+
+typedef enum std3DFboFormat
+{
+    STD3D_FBO_FMT_RGBA8 = 0,
+    STD3D_FBO_FMT_R11G11B10F = 1,
+    STD3D_FBO_FMT_R8 = 2
+} std3DFboFormat;
+
+typedef struct std3DDefaultProgram
+{
+    GLuint program;
+    GLint uniform_mvp;
+    GLint uniform_tex;
+    GLint uniform_texEmiss;
+    GLint uniform_displacement_map;
+    GLint uniform_tex_mode;
+    GLint uniform_blend_mode;
+    GLint uniform_worldPalette;
+    GLint uniform_worldPaletteLights;
+    GLint uniform_tint;
+    GLint uniform_filter;
+    GLint uniform_fade;
+    GLint uniform_add;
+    GLint uniform_emissiveFactor;
+    GLint uniform_albedoFactor;
+    GLint uniform_light_mult;
+    GLint uniform_displacement_factor;
+    GLint uniform_iResolution;
+    GLint uniform_saberRgbEnabled;
+    GLint uniform_saberRgbColor;
+} std3DDefaultProgram;
+
 typedef struct std3DIntermediateFbo
 {
     GLuint fbo;
     GLuint tex;
 
-    GLuint rbo;
     int32_t w;
     int32_t h;
 
@@ -82,10 +127,10 @@ typedef struct std3DIntermediateFbo
 typedef struct std3DFramebuffer
 {
     GLuint fbo;
-    GLuint tex0;
-    GLuint tex1;
-    GLuint tex2;
-    GLuint tex3;
+    GLuint tex0;     // Color: GL_RGB10_A2 (main scene) or GL_RGBA8 (offscreen preview)
+    GLuint tex1;     // Emissive: GL_R11F_G11F_B10F
+    GLuint tex2;     // Packed view-space XY normal: GL_RG8
+    GLuint depthTex; // Sampleable depth+stencil: GL_DEPTH24_STENCIL8
 
     std3DIntermediateFbo window;
     std3DIntermediateFbo main;
@@ -95,17 +140,15 @@ typedef struct std3DFramebuffer
     int characterPreviewReady;
 
     int enable_extra;
-    std3DIntermediateFbo blur1;
-    std3DIntermediateFbo blur2;
-    std3DIntermediateFbo blur3;
-    std3DIntermediateFbo blur4;
-    //std3DIntermediateFbo blurBlend;
+    int numBloomLevels;
+    std3DIntermediateFbo bloomMip[STD3D_BLOOM_LEVELS];
 
     std3DIntermediateFbo ssaoBlur1;
+    std3DIntermediateFbo ssaoBlurTemp;
     std3DIntermediateFbo ssaoBlur2;
-    //std3DIntermediateFbo ssaoBlur3;
+    int bWorldSsaoComputed;
+    int bPovDrawnAfterClear;
 
-    GLuint rbo;
     int32_t w;
     int32_t h;
 } std3DFramebuffer;
@@ -122,17 +165,12 @@ static int std3D_probeDrawBloom = 0, std3D_probeDrawSSAO = 0;
 static void* last_overlay = NULL;
 
 static int std3D_activeFb = 1;
+static int std3D_bSceneFboActive = 0;
 
 int init_once = 0;
-GLuint programDefault, programMenu;
-GLint attribute_coord3d, attribute_v_color, attribute_v_light, attribute_v_uv, attribute_v_norm;
-GLint uniform_mvp, uniform_tex, uniform_texEmiss, uniform_displacement_map, uniform_tex_mode, uniform_blend_mode, uniform_worldPalette, uniform_worldPaletteLights;
-GLint uniform_tint, uniform_filter, uniform_fade, uniform_add, uniform_emissiveFactor, uniform_albedoFactor;
-GLint uniform_light_mult, uniform_displacement_factor, uniform_iResolution;
-
-// Added: Custom RGB lightsaber shader uniforms.
-static GLint uniform_saberRgbEnabled = -1;
-static GLint uniform_saberRgbColor = -1;
+static std3DDefaultProgram std3D_progDefault;
+static std3DDefaultProgram std3D_progDefaultAlphaDiscard;
+GLuint programMenu;
 
 // RGB state defined in jkSaber.c.
 extern float jkSaber_rgbRed;
@@ -146,9 +184,13 @@ static GLint programMenu_uniform_menuBilinear;
 
 std3DSimpleTexStage std3D_uiProgram;
 std3DSimpleTexStage std3D_texFboStage;
-std3DSimpleTexStage std3D_blurStage;
+std3DSimpleTexStage std3D_texFboAddStage;
+std3DSimpleTexStage std3D_blurGaussStage;
+std3DSimpleTexStage std3D_blurKawaseDownStage;
+std3DSimpleTexStage std3D_blurKawaseUpStage;
 std3DSimpleTexStage std3D_ssaoStage;
 std3DSimpleTexStage std3D_ssaoMixStage;
+static GLuint post_quad_vbo = 0;
 
 GLuint blank_tex, blank_tex_white;
 
@@ -228,12 +270,11 @@ int std3D_bInitted = 0;
 rdColormap std3D_ui_colormap;
 int std3D_bReinitHudElements = 0;
 
-void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermediateFbo* pFbo, int isFloat)
+void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermediateFbo* pFbo, std3DFboFormat fmt)
 {
     if (width < 1) width = 1;
     if (height < 1) height = 1;
 
-    // Generate the framebuffer
     memset(pFbo, 0, sizeof(*pFbo));
 
     pFbo->w = width;
@@ -241,55 +282,64 @@ void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermedi
     pFbo->iw = width;
     pFbo->ih = height;
 
+    GLint internalFmt = GL_RGBA8;
+    GLenum uploadFmt = GL_RGBA;
+    GLenum uploadType = GL_UNSIGNED_BYTE;
+    if (fmt == STD3D_FBO_FMT_R11G11B10F)
+    {
+        internalFmt = GL_R11F_G11F_B10F;
+        uploadFmt = GL_RGB;
+        uploadType = GL_UNSIGNED_INT_10F_11F_11F_REV;
+    }
+    else if (fmt == STD3D_FBO_FMT_R8)
+    {
+        internalFmt = GL_R8;
+        uploadFmt = GL_RED;
+        uploadType = GL_UNSIGNED_BYTE;
+    }
+
     glActiveTexture(GL_TEXTURE0);
 
     glGenFramebuffers(1, &pFbo->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
-    
-    // Set up our framebuffer texture
+
     glGenTextures(1, &pFbo->tex);
     glBindTexture(GL_TEXTURE_2D, pFbo->tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, isFloat ? GL_RGBA16F : GL_RGBA8, width, height, 0, GL_RGBA, isFloat ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, internalFmt, width, height, 0, uploadFmt, uploadType, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    
-    // Attach fbTex to our currently bound framebuffer fb
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFbo->tex, 0);
 
-    // Set up our render buffer
-    glGenRenderbuffers(1, &pFbo->rbo);
-    glBindRenderbuffer(GL_RENDERBUFFER, pFbo->rbo);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    
-    // Bind it to our framebuffer fb
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFbo->rbo);
-    if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-        stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        stdPlatform_Printf("std3D: ERROR, Intermediate framebuffer is incomplete (fmt=%d)!\n", (int)fmt);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
 void std3D_deleteIntermediateFbo(std3DIntermediateFbo* pFbo)
 {
-    glDeleteFramebuffers(1, &pFbo->fbo);
-    glDeleteTextures(1, &pFbo->tex);
-    glDeleteRenderbuffers(1, &pFbo->rbo);
+    if (pFbo->fbo)
+        glDeleteFramebuffers(1, &pFbo->fbo);
+    if (pFbo->tex)
+        glDeleteTextures(1, &pFbo->tex);
+    memset(pFbo, 0, sizeof(*pFbo));
 }
 
-static void std3D_SetSceneDrawBuffers()
+static void std3D_SetSceneDrawBuffers(int bWriteNormals)
 {
-    static const GLenum bufs[4] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3};
-    glDrawBuffers(jkPlayer_enableSSAO ? 4 : 2, bufs);
+    static const GLenum bufs[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
+    int wantNormals = bWriteNormals && jkPlayer_enableSSAO && !std3D_pOffscreenCanvas && std3D_pFb && std3D_pFb->tex2;
+    glDrawBuffers(wantNormals ? 3 : 2, bufs);
 }
 
 void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* pFb)
 {
-    // Generate the framebuffer
+    int bIsOffscreen = (pFb == &std3D_offscreenFb);
+
     memset(pFb, 0, sizeof(*pFb));
 
     pFb->w = width;
@@ -299,105 +349,102 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
 
     glGenFramebuffers(1, &pFb->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, pFb->fbo);
-    
-    // Set up our framebuffer texture
+
+    // Main scene color buffer uses RGB10_A2 for 10-bit precision before gamma;
+    // offscreen character preview keeps RGBA8 for smooth 8-bit menu alpha compositing.
     glGenTextures(1, &pFb->tex0);
     glBindTexture(GL_TEXTURE_2D, pFb->tex0);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    
-    // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFb->tex0, 0);
-
-    // Set up our emissive fb texture
-    glGenTextures(1, &pFb->tex1);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+    if (bIsOffscreen)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    else
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB10_A2, width, height, 0, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    //glGenerateMipmap(GL_TEXTURE_2D);
-    
-    // Attach fbTex to our currently bound framebuffer fb
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFb->tex0, 0);
+
+    // Emissive HDR buffer uses R11F_G11F_B10F (4 bytes/pixel vs 8 bytes/pixel RGBA16F).
+    glGenTextures(1, &pFb->tex1);
+    glBindTexture(GL_TEXTURE_2D, pFb->tex1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R11F_G11F_B10F, width, height, 0, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, pFb->tex1, 0);
 
-    // Set up our position fb texture
-    glGenTextures(1, &pFb->tex2);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex2);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
+    // Packed view-space XY normal attachment (GL_RG8, 2 bytes/pixel) when SSAO is active on main scene.
+    if (!bIsOffscreen && jkPlayer_enableSSAO)
+    {
+        glGenTextures(1, &pFb->tex2);
+        glBindTexture(GL_TEXTURE_2D, pFb->tex2);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, width, height, 0, GL_RG, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, pFb->tex2, 0);
+    }
+
+    // Sampleable depth+stencil texture replaces both the old depth RBO and the RGBA16F position G-buffer.
+    glGenTextures(1, &pFb->depthTex);
+    glBindTexture(GL_TEXTURE_2D, pFb->depthTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, pFb->depthTex, 0);
 
-    // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, pFb->tex2, 0);
-
-    // Set up our normal fb texture
-    glGenTextures(1, &pFb->tex3);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex3);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    
-    // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_TEXTURE_2D, pFb->tex3, 0);
-
-    // Set up our render buffer
-    glGenRenderbuffers(1, &pFb->rbo);
-    glBindRenderbuffer(GL_RENDERBUFFER, pFb->rbo);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    
-    // Bind it to our framebuffer fb
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFb->rbo);
-    if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
 
-    std3D_SetSceneDrawBuffers();
+    {
+        static const GLenum bufs[3] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2};
+        glDrawBuffers((!bIsOffscreen && jkPlayer_enableSSAO && pFb->tex2) ? 3 : 2, bufs);
+    }
 
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-    if (jkPlayer_enableSSAO)
+    if (!bIsOffscreen && jkPlayer_enableSSAO)
     {
-        std3D_generateIntermediateFbo(width, height, &pFb->ssaoBlur1, 0);
-        std3D_generateIntermediateFbo(pFb->ssaoBlur1.w/2, pFb->ssaoBlur1.h/2, &pFb->ssaoBlur2, 0);
-        //std3D_generateIntermediateFbo(pFb->ssaoBlur2.w/2, pFb->ssaoBlur2.h/2, &pFb->ssaoBlur3, 0);
-
+        std3D_generateIntermediateFbo(width / 2, height / 2, &pFb->ssaoBlur1, STD3D_FBO_FMT_R8);
+        std3D_generateIntermediateFbo(width / 2, height / 2, &pFb->ssaoBlurTemp, STD3D_FBO_FMT_R8);
+        std3D_generateIntermediateFbo(width / 2, height / 2, &pFb->ssaoBlur2, STD3D_FBO_FMT_R8);
         pFb->enable_extra |= 2;
     }
 
     if (jkPlayer_enableBloom)
     {
         pFb->enable_extra |= 1;
-        std3D_generateIntermediateFbo(width, height, &pFb->blur1, 1);
-        //std3D_generateIntermediateFbo(width, height, &pFb->blurBlend, 1);
-        std3D_generateIntermediateFbo(pFb->blur1.w/4, pFb->blur1.h/4, &pFb->blur2, 1);
-        std3D_generateIntermediateFbo(pFb->blur2.w/4, pFb->blur2.h/4, &pFb->blur3, 1);
-        std3D_generateIntermediateFbo(pFb->blur3.w/4, pFb->blur3.h/4, &pFb->blur4, 1);
-
-        /*pFb->blur1.iw = width;
-        pFb->blur1.ih = height;
-        pFb->blur2.iw = width;
-        pFb->blur2.ih = height;
-        pFb->blur3.iw = width;
-        pFb->blur3.ih = height;
-        pFb->blur4.iw = width;
-        pFb->blur4.ih = height;*/
+        int32_t mipW = width / 2;
+        int32_t mipH = height / 2;
+        if (mipW < 1) mipW = 1;
+        if (mipH < 1) mipH = 1;
+        pFb->numBloomLevels = 0;
+        for (int lvl = 0; lvl < STD3D_BLOOM_LEVELS; lvl++)
+        {
+            std3D_generateIntermediateFbo(mipW, mipH, &pFb->bloomMip[lvl], STD3D_FBO_FMT_R11G11B10F);
+            pFb->numBloomLevels++;
+            if (lvl >= 2 && (mipW <= 8 || mipH <= 8))
+                break;
+            mipW = (mipW > 1) ? (mipW / 2) : 1;
+            mipH = (mipH > 1) ? (mipH / 2) : 1;
+        }
     }
 
     pFb->main.fbo = pFb->fbo;
     pFb->main.tex = pFb->tex1;
-    pFb->main.rbo = pFb->rbo;
     pFb->main.w = pFb->w;
     pFb->main.h = pFb->h;
     pFb->main.iw = pFb->w;
@@ -414,23 +461,27 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
 
 void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
 {
-    glDeleteFramebuffers(1, &pFb->fbo);
-    glDeleteTextures(1, &pFb->tex0);
-    glDeleteTextures(1, &pFb->tex1);
-    glDeleteTextures(1, &pFb->tex2);
-    glDeleteTextures(1, &pFb->tex3);
-    glDeleteRenderbuffers(1, &pFb->rbo);
-    std3D_deleteIntermediateFbo(&pFb->characterPreview);  // Added: Release the processed multiplayer character preview framebuffer.
+    if (pFb->fbo)
+        glDeleteFramebuffers(1, &pFb->fbo);
+    if (pFb->tex0)
+        glDeleteTextures(1, &pFb->tex0);
+    if (pFb->tex1)
+        glDeleteTextures(1, &pFb->tex1);
+    if (pFb->tex2)
+        glDeleteTextures(1, &pFb->tex2);
+    if (pFb->depthTex)
+        glDeleteTextures(1, &pFb->depthTex);
+    std3D_deleteIntermediateFbo(&pFb->characterPreview);
 
-    std3D_deleteIntermediateFbo(&pFb->blur1);
-    std3D_deleteIntermediateFbo(&pFb->blur2);
-    std3D_deleteIntermediateFbo(&pFb->blur3);
-    std3D_deleteIntermediateFbo(&pFb->blur4);
-    //std3D_deleteIntermediateFbo(&pFb->blurBlend);
+    for (int lvl = 0; lvl < STD3D_BLOOM_LEVELS; lvl++)
+    {
+        std3D_deleteIntermediateFbo(&pFb->bloomMip[lvl]);
+    }
 
     std3D_deleteIntermediateFbo(&pFb->ssaoBlur1);
+    std3D_deleteIntermediateFbo(&pFb->ssaoBlurTemp);
     std3D_deleteIntermediateFbo(&pFb->ssaoBlur2);
-    //std3D_deleteIntermediateFbo(&pFb->ssaoBlur3);
+    memset(pFb, 0, sizeof(*pFb));
 }
 
 void std3D_swapFramebuffers()
@@ -447,7 +498,7 @@ void std3D_swapFramebuffers()
     }
 }
 
-GLuint std3D_loadProgram(const char* fpath_base)
+GLuint std3D_loadProgramExt(const char* fpath_base, const char* frag_defines, int bind_attribs_mode)
 {
     GLuint out;
     GLint link_ok = GL_FALSE;
@@ -461,25 +512,55 @@ GLuint std3D_loadProgram(const char* fpath_base)
     strcpy(tmp_frag, fpath_base);
     strcat(tmp_frag, "_f.glsl");
     
-    GLuint vs, fs;
-    if ((vs = load_shader_file(tmp_vert, GL_VERTEX_SHADER))   == 0) return 0;
-    if ((fs = load_shader_file(tmp_frag, GL_FRAGMENT_SHADER)) == 0) return 0;
-    
+    GLuint vs = load_shader_file_ext(tmp_vert, GL_VERTEX_SHADER, NULL);
+    if (vs == 0)
+    {
+        free(tmp_vert);
+        free(tmp_frag);
+        return 0;
+    }
+    GLuint fs = load_shader_file_ext(tmp_frag, GL_FRAGMENT_SHADER, frag_defines);
     free(tmp_vert);
     free(tmp_frag);
+    if (fs == 0)
+    {
+        glDeleteShader(vs);
+        return 0;
+    }
     
     out = glCreateProgram();
     glAttachShader(out, vs);
     glAttachShader(out, fs);
+    if (bind_attribs_mode == STD3D_BIND_ATTRIBS_WORLD)
+    {
+        glBindAttribLocation(out, STD3D_DEFAULT_ATTR_COORD3D, "coord3d");
+        glBindAttribLocation(out, STD3D_DEFAULT_ATTR_COLOR, "v_color");
+        glBindAttribLocation(out, STD3D_DEFAULT_ATTR_LIGHT, "v_light");
+        glBindAttribLocation(out, STD3D_DEFAULT_ATTR_UV, "v_uv");
+    }
+    else if (bind_attribs_mode == STD3D_BIND_ATTRIBS_POST)
+    {
+        glBindAttribLocation(out, STD3D_POST_ATTR_COORD2D, "coord3d");
+        glBindAttribLocation(out, STD3D_POST_ATTR_UV, "v_uv");
+        glBindAttribLocation(out, STD3D_POST_ATTR_COLOR, "v_color");
+    }
     glLinkProgram(out);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
     glGetProgramiv(out, GL_LINK_STATUS, &link_ok);
     if (!link_ok) 
     {
         print_log(out);
+        glDeleteProgram(out);
         return 0;
     }
     
     return out;
+}
+
+GLuint std3D_loadProgram(const char* fpath_base)
+{
+    return std3D_loadProgramExt(fpath_base, NULL, 0);
 }
 
 GLint std3D_tryFindAttribute(GLuint program, const char* attribute_name)
@@ -521,6 +602,90 @@ bool std3D_loadSimpleTexProgram(const char* fpath_base, std3DSimpleTexStage* pOu
     return true;
 }
 
+static bool std3D_loadPostProgram(const char* fpath_base, const char* frag_defines, std3DSimpleTexStage* pOut)
+{
+    if (!pOut)
+        return false;
+    memset(pOut, 0, sizeof(*pOut));
+    pOut->program = std3D_loadProgramExt(fpath_base, frag_defines, STD3D_BIND_ATTRIBS_POST);
+    if (!pOut->program)
+        return false;
+
+    pOut->attribute_coord3d = STD3D_POST_ATTR_COORD2D;
+    pOut->attribute_v_color = glGetAttribLocation(pOut->program, "v_color");
+    pOut->attribute_v_uv = STD3D_POST_ATTR_UV;
+    pOut->uniform_mvp = glGetUniformLocation(pOut->program, "mvp");
+    pOut->uniform_iResolution = glGetUniformLocation(pOut->program, "iResolution");
+    pOut->uniform_tex = glGetUniformLocation(pOut->program, "tex");
+    pOut->uniform_tex2 = glGetUniformLocation(pOut->program, "tex2");
+    pOut->uniform_tex3 = glGetUniformLocation(pOut->program, "tex3");
+    pOut->uniform_param1 = glGetUniformLocation(pOut->program, "param1");
+    pOut->uniform_param2 = glGetUniformLocation(pOut->program, "param2");
+    pOut->uniform_param3 = glGetUniformLocation(pOut->program, "param3");
+
+    // Static sampler unit bindings (and identity NDC MVP if a legacy *_v.glsl override is on disk) persist for program lifetime.
+    glUseProgram(pOut->program);
+    if (pOut->uniform_mvp >= 0)
+    {
+        static const float kIdentityPostMvp[16] = {
+            1.0f, 0.0f,  0.0f, 0.0f,
+            0.0f, 1.0f,  0.0f, 0.0f,
+            0.0f, 0.0f,  1.0f, 0.0f,
+            0.0f, 0.0f, -1.0f, 1.0f
+        };
+        glUniformMatrix4fv(pOut->uniform_mvp, 1, GL_FALSE, kIdentityPostMvp);
+    }
+    if (pOut->uniform_tex >= 0)
+        glUniform1i(pOut->uniform_tex, 0);
+    if (pOut->uniform_tex2 >= 0)
+        glUniform1i(pOut->uniform_tex2, 1);
+    if (pOut->uniform_tex3 >= 0)
+        glUniform1i(pOut->uniform_tex3, 2);
+    glUseProgram(0);
+
+    return true;
+}
+
+static bool std3D_loadDefaultProgram(std3DDefaultProgram* pOut, const char* frag_defines)
+{
+    if (!pOut)
+        return false;
+    memset(pOut, 0, sizeof(*pOut));
+    pOut->program = std3D_loadProgramExt("shaders/default", frag_defines, 1);
+    if (!pOut->program)
+        return false;
+
+    pOut->uniform_mvp = std3D_tryFindUniform(pOut->program, "mvp");
+    pOut->uniform_tex = std3D_tryFindUniform(pOut->program, "tex");
+    pOut->uniform_texEmiss = std3D_tryFindUniform(pOut->program, "texEmiss");
+    pOut->uniform_worldPalette = std3D_tryFindUniform(pOut->program, "worldPalette");
+    pOut->uniform_worldPaletteLights = std3D_tryFindUniform(pOut->program, "worldPaletteLights");
+    pOut->uniform_displacement_map = std3D_tryFindUniform(pOut->program, "displacement_map");
+    pOut->uniform_tex_mode = std3D_tryFindUniform(pOut->program, "tex_mode");
+    pOut->uniform_blend_mode = std3D_tryFindUniform(pOut->program, "blend_mode");
+    pOut->uniform_tint = std3D_tryFindUniform(pOut->program, "colorEffects_tint");
+    pOut->uniform_filter = std3D_tryFindUniform(pOut->program, "colorEffects_filter");
+    pOut->uniform_fade = std3D_tryFindUniform(pOut->program, "colorEffects_fade");
+    pOut->uniform_add = std3D_tryFindUniform(pOut->program, "colorEffects_add");
+    pOut->uniform_emissiveFactor = std3D_tryFindUniform(pOut->program, "emissiveFactor");
+    pOut->uniform_albedoFactor = std3D_tryFindUniform(pOut->program, "albedoFactor");
+    pOut->uniform_light_mult = std3D_tryFindUniform(pOut->program, "light_mult");
+    pOut->uniform_displacement_factor = std3D_tryFindUniform(pOut->program, "displacement_factor");
+    pOut->uniform_iResolution = std3D_tryFindUniform(pOut->program, "iResolution");
+    pOut->uniform_saberRgbEnabled = std3D_tryFindUniform(pOut->program, "saberRgbEnabled");
+    pOut->uniform_saberRgbColor = std3D_tryFindUniform(pOut->program, "saberRgbColor");
+
+    // Static texture unit bindings persist for the lifetime of the program.
+    glUseProgram(pOut->program);
+    glUniform1i(pOut->uniform_tex, 0);
+    glUniform1i(pOut->uniform_worldPalette, 1);
+    glUniform1i(pOut->uniform_worldPaletteLights, 2);
+    glUniform1i(pOut->uniform_texEmiss, 3);
+    glUniform1i(pOut->uniform_displacement_map, 4);
+    glUseProgram(0);
+    return true;
+}
+
 int init_resources()
 {
     stdPlatform_Printf("std3D: OpenGL init...\n");
@@ -540,44 +705,17 @@ int init_resources()
     std3D_activeFb = 1;
     std3D_pFb = &std3D_framebuffers[0];
     
-    if ((programDefault = std3D_loadProgram("shaders/default")) == 0) return false;
+    if (!std3D_loadDefaultProgram(&std3D_progDefault, NULL)) return false;
+    if (!std3D_loadDefaultProgram(&std3D_progDefaultAlphaDiscard, "#define ALPHA_DISCARD\n")) return false;
     if ((programMenu = std3D_loadProgram("shaders/menu")) == 0) return false;
     if (!std3D_loadSimpleTexProgram("shaders/ui", &std3D_uiProgram)) return false;
-    if (!std3D_loadSimpleTexProgram("shaders/texfbo", &std3D_texFboStage)) return false;
-    if (!std3D_loadSimpleTexProgram("shaders/blur", &std3D_blurStage)) return false;
-    if (!std3D_loadSimpleTexProgram("shaders/ssao", &std3D_ssaoStage)) return false;
-    if (!std3D_loadSimpleTexProgram("shaders/ssao_mix", &std3D_ssaoMixStage)) return false;
-
-    // Attributes/uniforms
-    attribute_coord3d = std3D_tryFindAttribute(programDefault, "coord3d");
-    attribute_v_color = std3D_tryFindAttribute(programDefault, "v_color");
-    attribute_v_light = std3D_tryFindAttribute(programDefault, "v_light");
-    attribute_v_uv = std3D_tryFindAttribute(programDefault, "v_uv");
-    uniform_mvp = std3D_tryFindUniform(programDefault, "mvp");
-    uniform_tex = std3D_tryFindUniform(programDefault, "tex");
-    uniform_texEmiss = std3D_tryFindUniform(programDefault, "texEmiss");
-    uniform_worldPalette = std3D_tryFindUniform(programDefault, "worldPalette");
-    uniform_worldPaletteLights = std3D_tryFindUniform(programDefault, "worldPaletteLights");
-    uniform_displacement_map = std3D_tryFindUniform(programDefault, "displacement_map");
-    uniform_tex_mode = std3D_tryFindUniform(programDefault, "tex_mode");
-    uniform_blend_mode = std3D_tryFindUniform(programDefault, "blend_mode");
-    uniform_tint = std3D_tryFindUniform(programDefault, "colorEffects_tint");
-    uniform_filter = std3D_tryFindUniform(programDefault, "colorEffects_filter");
-    uniform_fade = std3D_tryFindUniform(programDefault, "colorEffects_fade");
-    uniform_add = std3D_tryFindUniform(programDefault, "colorEffects_add");
-    uniform_emissiveFactor = std3D_tryFindUniform(programDefault, "emissiveFactor");
-    uniform_albedoFactor = std3D_tryFindUniform(programDefault, "albedoFactor");
-    uniform_light_mult = std3D_tryFindUniform(programDefault, "light_mult");
-    uniform_displacement_factor = std3D_tryFindUniform(programDefault, "displacement_factor");
-    uniform_iResolution = std3D_tryFindUniform(programDefault, "iResolution");
-
-    uniform_saberRgbEnabled = std3D_tryFindUniform(
-        programDefault, "saberRgbEnabled"
-    );
-
-    uniform_saberRgbColor = std3D_tryFindUniform(
-        programDefault, "saberRgbColor"
-    );
+    if (!std3D_loadPostProgram("shaders/texfbo", NULL, &std3D_texFboStage)) return false;
+    if (!std3D_loadPostProgram("shaders/texfbo", "#define TEXFBO_ADD_TEX2\n", &std3D_texFboAddStage)) return false;
+    if (!std3D_loadPostProgram("shaders/blur", NULL, &std3D_blurGaussStage)) return false;
+    if (!std3D_loadPostProgram("shaders/blur", "#define BLUR_KAWASE_DOWN\n", &std3D_blurKawaseDownStage)) return false;
+    if (!std3D_loadPostProgram("shaders/blur", "#define BLUR_KAWASE_UP\n", &std3D_blurKawaseUpStage)) return false;
+    if (!std3D_loadPostProgram("shaders/ssao", NULL, &std3D_ssaoStage)) return false;
+    if (!std3D_loadPostProgram("shaders/ssao_mix", NULL, &std3D_ssaoMixStage)) return false;
     
     programMenu_attribute_coord3d = std3D_tryFindAttribute(programMenu, "coord3d");
     programMenu_attribute_v_color = std3D_tryFindAttribute(programMenu, "v_color");
@@ -721,6 +859,17 @@ int init_resources()
 
     glGenBuffers(1, &menu_vbo_all);
     glGenBuffers(1, &menu_ibo_triangle);
+
+    // Static immutable NDC+UV oversized fullscreen triangle (clockwise winding to survive GL_FRONT cull,
+    // with zero interior diagonal edge across the viewport).
+    static const float kPostTriVerts[3 * 4] = {
+        -1.0f, -1.0f, 0.0f, 0.0f,
+        -1.0f,  3.0f, 0.0f, 2.0f,
+         3.0f, -1.0f, 2.0f, 0.0f
+    };
+    glGenBuffers(1, &post_quad_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, post_quad_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(kPostTriVerts), kPostTriVerts, GL_STATIC_DRAW);
 
     has_initted = true;
     return true;
@@ -916,10 +1065,25 @@ void std3D_SetOffscreenCanvas(rdCanvas* pCanvas)
     }
 }
 
-void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
+int std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int dstY, const rdRect* pSrcRect)
 {
     if (pDst != &Video_menuBuffer || !pSrc || !pSrcRect || pSrcRect->width <= 0 || pSrcRect->height <= 0)
-        return;
+        return 0;
+
+    if (std3D_menuOffscreenComposite.bValid &&
+        std3D_menuOffscreenComposite.pDst == pDst &&
+        std3D_menuOffscreenComposite.pSrc == pSrc &&
+        std3D_menuOffscreenComposite.dstRect.x == dstX &&
+        std3D_menuOffscreenComposite.dstRect.y == dstY &&
+        std3D_menuOffscreenComposite.dstRect.width == pSrcRect->width &&
+        std3D_menuOffscreenComposite.dstRect.height == pSrcRect->height &&
+        std3D_menuOffscreenComposite.srcRect.x == pSrcRect->x &&
+        std3D_menuOffscreenComposite.srcRect.y == pSrcRect->y &&
+        std3D_menuOffscreenComposite.srcRect.width == pSrcRect->width &&
+        std3D_menuOffscreenComposite.srcRect.height == pSrcRect->height)
+    {
+        return 1;
+    }
 
     std3D_menuOffscreenComposite.pDst = pDst;
     std3D_menuOffscreenComposite.pSrc = pSrc;
@@ -929,6 +1093,7 @@ void std3D_RecordVBufferComposite(tVBuffer* pDst, tVBuffer* pSrc, int dstX, int 
     std3D_menuOffscreenComposite.dstRect.height = pSrcRect->height;
     std3D_menuOffscreenComposite.srcRect = *pSrcRect;
     std3D_menuOffscreenComposite.bValid = 1;
+    return 0;
 }
 
 void std3D_InvalidateVBufferComposite(tVBuffer* pDst, const rdRect* pOverwriteRect)
@@ -999,13 +1164,33 @@ void std3D_FreeResources()
     std3D_numPngBitmaps = 0;
 #endif
 
-    glDeleteProgram(programDefault);
+    if (std3D_progDefault.program)
+        glDeleteProgram(std3D_progDefault.program);
+    if (std3D_progDefaultAlphaDiscard.program)
+        glDeleteProgram(std3D_progDefaultAlphaDiscard.program);
+    memset(&std3D_progDefault, 0, sizeof(std3D_progDefault));
+    memset(&std3D_progDefaultAlphaDiscard, 0, sizeof(std3D_progDefaultAlphaDiscard));
     glDeleteProgram(programMenu);
     glDeleteProgram(std3D_uiProgram.program);
-    glDeleteProgram(std3D_texFboStage.program);
-    glDeleteProgram(std3D_blurStage.program);
-    glDeleteProgram(std3D_ssaoStage.program);
-    glDeleteProgram(std3D_ssaoMixStage.program);
+    if (std3D_texFboStage.program) glDeleteProgram(std3D_texFboStage.program);
+    if (std3D_texFboAddStage.program) glDeleteProgram(std3D_texFboAddStage.program);
+    if (std3D_blurGaussStage.program) glDeleteProgram(std3D_blurGaussStage.program);
+    if (std3D_blurKawaseDownStage.program) glDeleteProgram(std3D_blurKawaseDownStage.program);
+    if (std3D_blurKawaseUpStage.program) glDeleteProgram(std3D_blurKawaseUpStage.program);
+    if (std3D_ssaoStage.program) glDeleteProgram(std3D_ssaoStage.program);
+    if (std3D_ssaoMixStage.program) glDeleteProgram(std3D_ssaoMixStage.program);
+    memset(&std3D_texFboStage, 0, sizeof(std3D_texFboStage));
+    memset(&std3D_texFboAddStage, 0, sizeof(std3D_texFboAddStage));
+    memset(&std3D_blurGaussStage, 0, sizeof(std3D_blurGaussStage));
+    memset(&std3D_blurKawaseDownStage, 0, sizeof(std3D_blurKawaseDownStage));
+    memset(&std3D_blurKawaseUpStage, 0, sizeof(std3D_blurKawaseUpStage));
+    memset(&std3D_ssaoStage, 0, sizeof(std3D_ssaoStage));
+    memset(&std3D_ssaoMixStage, 0, sizeof(std3D_ssaoMixStage));
+    if (post_quad_vbo)
+    {
+        glDeleteBuffers(1, &post_quad_vbo);
+        post_quad_vbo = 0;
+    }
     std3D_deleteFramebuffer(&std3D_framebuffers[0]);
     std3D_deleteFramebuffer(&std3D_framebuffers[1]);
     std3D_deleteFramebuffer(&std3D_offscreenFb);
@@ -1266,6 +1451,27 @@ void std3D_PreloadIndexedWorldTextures(void)
 
 #endif
 
+static void std3D_BindWorldVboAttribs(void)
+{
+    glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
+    glVertexAttribPointer(STD3D_DEFAULT_ATTR_COORD3D, 3, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, x));
+    glVertexAttribPointer(STD3D_DEFAULT_ATTR_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, color));
+    glVertexAttribPointer(STD3D_DEFAULT_ATTR_LIGHT, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, lightLevel));
+    glVertexAttribPointer(STD3D_DEFAULT_ATTR_UV, 2, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, tu));
+    glEnableVertexAttribArray(STD3D_DEFAULT_ATTR_COORD3D);
+    glEnableVertexAttribArray(STD3D_DEFAULT_ATTR_COLOR);
+    glEnableVertexAttribArray(STD3D_DEFAULT_ATTR_LIGHT);
+    glEnableVertexAttribArray(STD3D_DEFAULT_ATTR_UV);
+}
+
+static void std3D_DisableWorldVboAttribs(void)
+{
+    glDisableVertexAttribArray(STD3D_DEFAULT_ATTR_UV);
+    glDisableVertexAttribArray(STD3D_DEFAULT_ATTR_LIGHT);
+    glDisableVertexAttribArray(STD3D_DEFAULT_ATTR_COLOR);
+    glDisableVertexAttribArray(STD3D_DEFAULT_ATTR_COORD3D);
+}
+
 int std3D_StartScene()
 {
     if (Main_bHeadless) return 1;
@@ -1290,6 +1496,29 @@ int std3D_StartScene()
 
     int presentW = 640, presentH = 480;
     stdDisplay_GetPresentSize(&presentW, &presentH);
+
+    // Pure 2D menu/cutscene frames never render 3D geometry into std3D_pFb->fbo;
+    // skip FBO swapping, MRT/depth clears, and world VBO attribute uploads.
+    if (!jkGame_isDDraw && !std3D_pOffscreenCanvas)
+    {
+        std3D_bSceneFboActive = 0;
+        if (std3D_pFb)
+        {
+            std3D_pFb->window.fbo = std3D_windowFbo;
+            std3D_pFb->window.w = presentW;
+            std3D_pFb->window.h = presentH;
+            std3D_pFb->window.iw = presentW;
+            std3D_pFb->window.ih = presentH;
+        }
+        if (memcmp(displaypal_data, stdDisplay_masterPalette, 0x300))
+        {
+            glBindTexture(GL_TEXTURE_2D, displaypal_texture);
+            memcpy(displaypal_data, stdDisplay_masterPalette, 0x300);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, displaypal_data);
+        }
+        return 1;
+    }
+    std3D_bSceneFboActive = 1;
 
     if (std3D_pOffscreenCanvas)
     {
@@ -1340,12 +1569,16 @@ int std3D_StartScene()
         std3D_pFb->window.ih = presentH;
     }
 
+    std3D_pFb->bWorldSsaoComputed = 0;
+    std3D_pFb->bPovDrawnAfterClear = 0;
+
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
-    std3D_SetSceneDrawBuffers(); // so the clear below covers tex2-3 when SSAO was just turned on
+    std3D_SetSceneDrawBuffers(1); // so the clear below covers tex2 when SSAO is active
     glEnable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
     glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glBlendEquation(GL_FUNC_ADD);
     glCullFace(GL_FRONT);
@@ -1404,49 +1637,10 @@ int std3D_StartScene()
     }
 #endif
 
-    // Describe our aVertices array to OpenGL (it can't guess its format automatically)
+    // Describe our aVertices array to OpenGL
     glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
     glBufferData(GL_ARRAY_BUFFER, 1 * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
-    glVertexAttribPointer(
-        attribute_coord3d, // attribute
-        3,                 // number of elements per vertex, here (x,y,z)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // data stride
-        (GLvoid*)offsetof(D3DVERTEX, x)                  // offset of first element
-    );
-    
-    glVertexAttribPointer(
-        attribute_v_color, // attribute
-        4,                 // number of elements per vertex, here (R,G,B,A)
-        GL_UNSIGNED_BYTE,  // the type of each element
-        GL_TRUE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, color) // offset of first element
-    );
-
-    glVertexAttribPointer(
-        attribute_v_light, // attribute
-        1,                 // number of elements per vertex, here (L)
-        GL_FLOAT,  // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, lightLevel) // offset of first element
-    );
-
-    glVertexAttribPointer(
-        attribute_v_uv,    // attribute
-        2,                 // number of elements per vertex, here (U,V)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // take our values as-is
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, tu)                  // offset of first element
-    );
-
-    glEnableVertexAttribArray(attribute_coord3d);
-    glEnableVertexAttribArray(attribute_v_color);
-    glEnableVertexAttribArray(attribute_v_light);
-    glEnableVertexAttribArray(attribute_v_uv);
+    std3D_BindWorldVboAttribs();
     
     return 1;
 }
@@ -1464,10 +1658,11 @@ int std3D_EndScene()
         return 1;
     }
 
-    glDisableVertexAttribArray(attribute_v_uv);
-    glDisableVertexAttribArray(attribute_v_light);
-    glDisableVertexAttribArray(attribute_v_color);
-    glDisableVertexAttribArray(attribute_coord3d);
+    if (std3D_bSceneFboActive)
+    {
+        std3D_DisableWorldVboAttribs();
+        std3D_bSceneFboActive = 0;
+    }
 
     last_tex = NULL;
     last_flags = 0;
@@ -1765,12 +1960,9 @@ uint32_t std3D_EnsureBitmapPngLoaded(stdBitmap* pBmp)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    GLint oldAlign = 4;
-    glGetIntegerv(GL_UNPACK_ALIGNMENT, &oldAlign);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pBmp->pngWidth, pBmp->pngHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, pBmp->pPngRgbaData);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, oldAlign);
 
     if (glGetError() != GL_NO_ERROR)
     {
@@ -1938,14 +2130,25 @@ void std3D_DrawMenu()
     glEnableVertexAttribArray(programMenu_attribute_v_color);
     glEnableVertexAttribArray(programMenu_attribute_v_uv);
 
-    // 1. Optional HD PNG menu background + opaque panel backing rects
-    rgbaBatch.curTex = 0;
-    rgbaBatch.quadCount = 0;
-    if (programMenu_uniform_rgbaMode >= 0)
-        glUniform1i(programMenu_uniform_rgbaMode, 1);
+    int rgbaModeActive = 0;
+
+    // 1. Optional HD PNG menu background + opaque panel backing rects (no-op for stock assets)
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    jkGuiRend_EmitMenuBackground(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
-    std3D_FlushMenuRgbaBatch(&rgbaBatch);
+    if (jkGuiRend_HasVisiblePngMenuBg())
+    {
+        rgbaBatch.curTex = 0;
+        rgbaBatch.quadCount = 0;
+        jkGuiRend_EmitMenuBackground(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
+        if (rgbaBatch.quadCount > 0)
+        {
+            if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+            {
+                glUniform1i(programMenu_uniform_rgbaMode, 1);
+                rgbaModeActive = 1;
+            }
+            std3D_FlushMenuRgbaBatch(&rgbaBatch);
+        }
+    }
 #endif
 
     // 2. Offscreen 3D sub-canvas composite (e.g. multiplayer character preview)
@@ -1977,6 +2180,13 @@ void std3D_DrawMenu()
         float x1 = x0 + (float)std3D_menuOffscreenComposite.dstRect.width * scaleMenuX;
         float y1 = y0 + (float)std3D_menuOffscreenComposite.dstRect.height * scaleMenuY;
 
+        if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+        {
+            glUniform1i(programMenu_uniform_rgbaMode, 1);
+            rgbaModeActive = 1;
+        }
+        rgbaBatch.curTex = 0;
+        rgbaBatch.quadCount = 0;
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         std3D_EmitMenuRgbaQuadCb(std3D_offscreenFb.characterPreview.tex, x0, y0, x1, y1, u0, v0, u1, v1, 255, 255, 255, 255, &rgbaBatch);
         std3D_FlushMenuRgbaBatch(&rgbaBatch);
@@ -1984,14 +2194,23 @@ void std3D_DrawMenu()
     }
 
     // 3. 8-bit paletted Video_menuBuffer layer (menus, cutscenes, or in-game HUD)
+    int skipEmptyMenuBuffer = 0;
+#ifdef NO_JK_MMAP
+    if (Video_menuBuffer.usageFlags & STDVBUFFER_USAGE_ALL_ZERO)
+        skipEmptyMenuBuffer = 1;
+#endif
     GL_tmpVerticesAmt = 0;
     GL_tmpTrisAmt = 0;
-    Video_EmitMenuOrHudSubrects(presentW, presentH, 0, jkGame_isDDraw ? rdsw_bWorldPresented : 0, std3D_MenuSubrectEmitCb, NULL);
+    if (!skipEmptyMenuBuffer)
+        Video_EmitMenuOrHudSubrects(presentW, presentH, 0, jkGame_isDDraw ? rdsw_bWorldPresented : 0, std3D_MenuSubrectEmitCb, NULL);
 
     if (GL_tmpTrisAmt > 0)
     {
-        if (programMenu_uniform_rgbaMode >= 0)
+        if (programMenu_uniform_rgbaMode >= 0 && rgbaModeActive)
+        {
             glUniform1i(programMenu_uniform_rgbaMode, 0);
+            rgbaModeActive = 0;
+        }
         if (programMenu_uniform_menuBilinear >= 0)
         {
             int useBilinear = jkCutscene_isRendering ? !jkPlayer_bNearestCutscenes : !jkPlayer_bNearestMenuHud;
@@ -2021,16 +2240,25 @@ void std3D_DrawMenu()
         glDrawElements(GL_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), GL_UNSIGNED_SHORT, 0);
     }
 
-    // 4. Retained HD PNG menu font glyphs
+    // 4. Retained HD PNG menu font glyphs (no-op for stock assets)
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    if (programMenu_uniform_rgbaMode >= 0)
-        glUniform1i(programMenu_uniform_rgbaMode, 1);
-    rgbaBatch.curTex = 0;
-    rgbaBatch.quadCount = 0;
-    jkGuiRend_EmitPngFontGlyphs(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
-    std3D_FlushMenuRgbaBatch(&rgbaBatch);
+    if (jkGuiRend_HasVisiblePngFontGlyphs())
+    {
+        rgbaBatch.curTex = 0;
+        rgbaBatch.quadCount = 0;
+        jkGuiRend_EmitPngFontGlyphs(presentW, presentH, std3D_EmitMenuRgbaQuadCb, &rgbaBatch);
+        if (rgbaBatch.quadCount > 0)
+        {
+            if (programMenu_uniform_rgbaMode >= 0 && !rgbaModeActive)
+            {
+                glUniform1i(programMenu_uniform_rgbaMode, 1);
+                rgbaModeActive = 1;
+            }
+            std3D_FlushMenuRgbaBatch(&rgbaBatch);
+        }
+    }
 #endif
-    if (programMenu_uniform_rgbaMode >= 0)
+    if (programMenu_uniform_rgbaMode >= 0 && rgbaModeActive)
         glUniform1i(programMenu_uniform_rgbaMode, 0);
 
     glDisableVertexAttribArray(programMenu_attribute_v_uv);
@@ -2045,9 +2273,8 @@ void std3D_DrawMenu()
 
 void std3D_DrawMapOverlay()
 {
-    if (Main_bHeadless) return;
-
-    //glFlush();
+    if (Main_bHeadless || !jkGame_isDDraw || !sithOverlayMap_bMapVisible)
+        return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
     glDepthMask(GL_TRUE);
@@ -2059,11 +2286,6 @@ void std3D_DrawMapOverlay()
         glUniform1i(programMenu_uniform_rgbaMode, 0);
     if (programMenu_uniform_menuBilinear >= 0)
         glUniform1i(programMenu_uniform_menuBilinear, jkPlayer_bNearestMenuHud ? 0 : 1);
-    
-    if (!jkGame_isDDraw)
-    {
-        return;
-    }
 
     float menu_w = Video_menuBuffer.format.width;
     float menu_h = Video_menuBuffer.format.height;
@@ -2690,170 +2912,143 @@ void std3D_DrawUIRenderList()
     std3D_ResetUIRenderList();
 }
 
-void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo, GLuint texId, GLuint texId2, GLuint texId3, flex_t param1, flex_t param2, flex_t param3, int gen_mips)
+static inline void std3D_BeginPostQuad(void)
+{
+    glBindBuffer(GL_ARRAY_BUFFER, post_quad_vbo);
+    glVertexAttribPointer(STD3D_POST_ATTR_COORD2D, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (GLvoid*)0);
+    glVertexAttribPointer(STD3D_POST_ATTR_UV, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (GLvoid*)(2 * sizeof(float)));
+    glVertexAttrib4f(STD3D_POST_ATTR_COLOR, 1.0f, 1.0f, 1.0f, 1.0f);
+    glEnableVertexAttribArray(STD3D_POST_ATTR_COORD2D);
+    glEnableVertexAttribArray(STD3D_POST_ATTR_UV);
+}
+
+static inline void std3D_EndPostQuad(void)
+{
+    glDisableVertexAttribArray(STD3D_POST_ATTR_UV);
+    glDisableVertexAttribArray(STD3D_POST_ATTR_COORD2D);
+}
+
+static void std3D_DrawPostPass(const std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo, GLuint texId, GLuint texId2, GLuint texId3, flex_t param1, flex_t param2, flex_t param3)
 {
     glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
-    glDepthFunc(GL_ALWAYS);
-    glUseProgram(pStage->program);
-    
-    float menu_w, menu_h, menu_u, menu_v, menu_x;
-    menu_w = (double)pFbo->w;
-    menu_h = (double)pFbo->h;
-    menu_u = 1.0;
-    menu_v = 1.0;
-    menu_x = 0.0;
-
-    GL_tmpVertices[0].x = menu_x;
-    GL_tmpVertices[0].y = 0.0;
-    GL_tmpVertices[0].z = 0.0;
-    GL_tmpVertices[0].tu = 0.0;
-    GL_tmpVertices[0].tv = menu_v;
-    *(uint32_t*)&GL_tmpVertices[0].nx = 0;
-    GL_tmpVertices[0].color = 0xFFFFFFFF;
-    *(uint32_t*)&GL_tmpVertices[0].nz = 0;
-    
-    GL_tmpVertices[1].x = menu_x;
-    GL_tmpVertices[1].y = menu_h;
-    GL_tmpVertices[1].z = 0.0;
-    GL_tmpVertices[1].tu = 0.0;
-    GL_tmpVertices[1].tv = 0.0;
-    *(uint32_t*)&GL_tmpVertices[1].nx = 0;
-    GL_tmpVertices[1].color = 0xFFFFFFFF;
-    *(uint32_t*)&GL_tmpVertices[1].nz = 0;
-    
-    GL_tmpVertices[2].x = menu_x + menu_w;
-    GL_tmpVertices[2].y = menu_h;
-    GL_tmpVertices[2].z = 0.0;
-    GL_tmpVertices[2].tu = menu_u;
-    GL_tmpVertices[2].tv = 0.0;
-    *(uint32_t*)&GL_tmpVertices[2].nx = 0;
-    GL_tmpVertices[2].color = 0xFFFFFFFF;
-    *(uint32_t*)&GL_tmpVertices[2].nz = 0;
-    
-    GL_tmpVertices[3].x = menu_x + menu_w;
-    GL_tmpVertices[3].y = 0.0;
-    GL_tmpVertices[3].z = 0.0;
-    GL_tmpVertices[3].tu = menu_u;
-    GL_tmpVertices[3].tv = menu_v;
-    *(uint32_t*)&GL_tmpVertices[3].nx = 0;
-    GL_tmpVertices[3].color = 0xFFFFFFFF;
-    *(uint32_t*)&GL_tmpVertices[3].nz = 0;
-    
-    GL_tmpTris[0].v1 = 1;
-    GL_tmpTris[0].v2 = 0;
-    GL_tmpTris[0].v3 = 2;
-    
-    GL_tmpTris[1].v1 = 0;
-    GL_tmpTris[1].v2 = 3;
-    GL_tmpTris[1].v3 = 2;
-    
-    GL_tmpVerticesAmt = 4;
-    GL_tmpTrisAmt = 2;
-    
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, texId);
-    if (gen_mips)
-        glGenerateMipmap(GL_TEXTURE_2D);
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, texId2 ? texId2 : blank_tex);
-    if (texId2 && gen_mips)
-        glGenerateMipmap(GL_TEXTURE_2D);
-    glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, texId3 ? texId3 : blank_tex);
-    if (texId3 && gen_mips)
-        glGenerateMipmap(GL_TEXTURE_2D);
-
-    GLushort data_elements[32 * 3];
-
-    D3DVERTEX* vertexes = GL_tmpVertices;
-    
-    glUniform1i(pStage->uniform_tex, 0);
-    glUniform1i(pStage->uniform_tex2, 1);
-    glUniform1i(pStage->uniform_tex3, 2);
-    
+    if (std3D_pFb && pFbo == &std3D_pFb->window)
     {
-
-    float maxX, maxY, scaleX, scaleY, width, height;
-
-    scaleX = 1.0/((double)pFbo->w / 2.0);
-    scaleY = 1.0/((double)pFbo->h / 2.0);
-    maxX = 1.0;
-    maxY = 1.0;
-    width = pFbo->w;
-    height = pFbo->h;
-    
-    float d3dmat[16] = {
-       maxX*scaleX,      0,                                          0,      0, // right
-       0,                                       -maxY*scaleY,               0,      0, // up
-       0,                                       0,                                          1,     0, // forward
-       -(width/2)*scaleX,  (height/2)*scaleY,     -1,      1  // pos
-    };
-    
-    glUniformMatrix4fv(pStage->uniform_mvp, 1, GL_FALSE, d3dmat);
-    if (pFbo == &std3D_pFb->window) {
         int presentW = 640, presentH = 480, vpX = 0, vpY = 0, vpW = 640, vpH = 480;
         stdDisplay_GetPresentSize(&presentW, &presentH);
         Video_GetGameplayViewport(presentW, presentH, &vpX, &vpY, &vpW, &vpH);
         glViewport(vpX, presentH - (vpY + vpH), vpW, vpH);
     }
-    else {
-        glViewport(0, 0, width, height);
-    }
-    glUniform2f(pStage->uniform_iResolution, pFbo->iw, pFbo->ih);
-
-    glUniform1f(pStage->uniform_param1, param1);
-    glUniform1f(pStage->uniform_param2, param2);
-    glUniform1f(pStage->uniform_param3, param3);
-
-    }
-    
-    rdTri* tris = GL_tmpTris;
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
-
-    if (pStage->attribute_coord3d >= 0) {
-        glVertexAttribPointer(pStage->attribute_coord3d, 3, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, x));
-        glEnableVertexAttribArray(pStage->attribute_coord3d);
-    }
-    if (pStage->attribute_v_color >= 0) {
-        glVertexAttribPointer(pStage->attribute_v_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, color));
-        glEnableVertexAttribArray(pStage->attribute_v_color);
-    }
-    if (pStage->attribute_v_uv >= 0) {
-        glVertexAttribPointer(pStage->attribute_v_uv, 2, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, tu));
-        glEnableVertexAttribArray(pStage->attribute_v_uv);
-    }
-    
-    rdDDrawSurface* last_tex = (rdDDrawSurface*)(intptr_t)-1;
-    int last_tex_idx = 0;
-    //GLushort* data_elements = malloc(sizeof(GLushort) * 3 * GL_tmpTrisAmt);
-    for (int j = 0; j < GL_tmpTrisAmt; j++)
+    else
     {
-        data_elements[(j*3)+0] = tris[j].v1;
-        data_elements[(j*3)+1] = tris[j].v2;
-        data_elements[(j*3)+2] = tris[j].v3;
+        glViewport(0, 0, pFbo->w, pFbo->h);
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpTrisAmt * 3 * sizeof(GLushort), data_elements, GL_STREAM_DRAW);
+    glUseProgram(pStage->program);
 
-    // Perf: draw the count just uploaded. Asking GL for the buffer's size makes the
-    // CPU wait for the GPU, every frame.
-    glDrawElements(GL_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), GL_UNSIGNED_SHORT, 0);
+    if (pStage->uniform_tex3 >= 0)
+    {
+        glActiveTexture(GL_TEXTURE0 + 2);
+        glBindTexture(GL_TEXTURE_2D, texId3 ? texId3 : blank_tex);
+    }
+    if (pStage->uniform_tex2 >= 0)
+    {
+        glActiveTexture(GL_TEXTURE0 + 1);
+        glBindTexture(GL_TEXTURE_2D, texId2 ? texId2 : blank_tex);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texId);
 
-    if (pStage->attribute_v_uv >= 0) glDisableVertexAttribArray(pStage->attribute_v_uv);
-    if (pStage->attribute_v_color >= 0) glDisableVertexAttribArray(pStage->attribute_v_color);
-    if (pStage->attribute_coord3d >= 0) glDisableVertexAttribArray(pStage->attribute_coord3d);
-    
-    //free(data_elements);
-        
-    //glBindTexture(GL_TEXTURE_2D, 0);
+    if (pStage->uniform_iResolution >= 0)
+        glUniform2f(pStage->uniform_iResolution, (float)pFbo->iw, (float)pFbo->ih);
+    if (pStage->uniform_param1 >= 0)
+        glUniform1f(pStage->uniform_param1, (float)param1);
+    if (pStage->uniform_param2 >= 0)
+        glUniform1f(pStage->uniform_param2, (float)param2);
+    if (pStage->uniform_param3 >= 0)
+        glUniform1f(pStage->uniform_param3, (float)param3);
+
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo, GLuint texId, GLuint texId2, GLuint texId3, flex_t param1, flex_t param2, flex_t param3, int gen_mips)
+{
+    (void)gen_mips;
+    glDepthFunc(GL_ALWAYS);
+    std3D_BeginPostQuad();
+    std3D_DrawPostPass(pStage, pFbo, texId, texId2, texId3, param1, param2, param3);
+    std3D_EndPostQuad();
+}
+
+static int std3D_ShouldDrawSSAO(const std3DFramebuffer* pFb)
+{
+    if (!pFb || !jkPlayer_enableSSAO || !(pFb->enable_extra & 2) || !pFb->depthTex || !pFb->tex2)
+        return 0;
+
+    float add_luma = (((float)rdroid_curColorEffects.add.x / 255.0f) * 0.2125f)
+                     + (((float)rdroid_curColorEffects.add.y / 255.0f) * 0.7154f)
+                     + (((float)rdroid_curColorEffects.add.z / 255.0f) * 0.0721f);
+    if (add_luma >= 0.7f)
+        return 0;
+
+    return 1;
+}
+
+// Evaluate multi-resolution Dual Kawase bloom pyramid into pFb->bloomMip[0].tex.
+// Assumes std3D_BeginPostQuad() is already active and GL_DEPTH_TEST / glDepthMask are disabled.
+static GLuint std3D_RunBloomPyramid(std3DFramebuffer* pFb)
+{
+    static const float kBloomWeights[STD3D_BLOOM_LEVELS] = {1.00f, 0.85f, 0.75f, 0.65f, 0.50f, 0.35f};
+    int nLevels = pFb ? pFb->numBloomLevels : 0;
+    if (nLevels <= 0)
+        return 0;
+
+    glDisable(GL_BLEND);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, pFb->tex1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    // 1. Progressive 5-tap Dual Kawase 4x4 tent downsample chain across all active pyramid octaves.
+    for (int lvl = 0; lvl < nLevels; lvl++)
+    {
+        GLuint srcTex = (lvl == 0) ? pFb->tex1 : pFb->bloomMip[lvl - 1].tex;
+        int32_t srcW = (lvl == 0) ? pFb->w : pFb->bloomMip[lvl - 1].w;
+        int32_t srcH = (lvl == 0) ? pFb->h : pFb->bloomMip[lvl - 1].h;
+        float halfTexelX = 0.5f / (float)(srcW > 0 ? srcW : 1);
+        float halfTexelY = 0.5f / (float)(srcH > 0 ? srcH : 1);
+        float scale = (nLevels == 1) ? kBloomWeights[0] : 1.0f;
+        std3D_DrawPostPass(&std3D_blurKawaseDownStage, &pFb->bloomMip[lvl], srcTex, 0, 0, halfTexelX, halfTexelY, scale);
+    }
+
+    if (nLevels == 1)
+        return pFb->bloomMip[0].tex;
+
+    // 2. Progressive 8-tap Dual Kawase tent upsample-combine directly onto bloomMip[lvl]
+    // using hardware GL_ONE / GL_CONSTANT_COLOR blending (avoids bloomTemp[] FBOs and second texture reads).
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_ONE, GL_CONSTANT_COLOR);
+
+    for (int lvl = nLevels - 2; lvl >= 0; lvl--)
+    {
+        const std3DIntermediateFbo* pCoarse = &pFb->bloomMip[lvl + 1];
+        float halfTexelX = 0.5f / (float)(pCoarse->w > 0 ? pCoarse->w : 1);
+        float halfTexelY = 0.5f / (float)(pCoarse->h > 0 ? pCoarse->h : 1);
+        float coarseScale = (lvl == nLevels - 2) ? kBloomWeights[lvl + 1] : 1.0f;
+        float fineWeight = kBloomWeights[lvl];
+        glBlendColor(fineWeight, fineWeight, fineWeight, 1.0f);
+        std3D_DrawPostPass(&std3D_blurKawaseUpStage, &pFb->bloomMip[lvl], pCoarse->tex, 0, 0, halfTexelX, halfTexelY, coarseScale);
+    }
+
+    return pFb->bloomMip[0].tex;
 }
 
 // Added: resolve an offscreen sub-canvas FBO (albedo + emissive + optional bloom) into pFb->characterPreview
 // with premultiplied alpha so it can be composited cleanly onto any menu background.
 static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
 {
+    (void)logicalW;
     if (!pFb || !pFb->fbo || pFb->w <= 0 || pFb->h <= 0)
         return;
 
@@ -2864,7 +3059,7 @@ static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
         if (preview->fbo)
             std3D_deleteIntermediateFbo(preview);
 
-        std3D_generateIntermediateFbo(pFb->w, pFb->h, preview, 0);
+        std3D_generateIntermediateFbo(pFb->w, pFb->h, preview, STD3D_FBO_FMT_RGBA8);
         glBindFramebuffer(GL_FRAMEBUFFER, preview->fbo);
         if (!preview->fbo || !preview->tex || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         {
@@ -2875,29 +3070,21 @@ static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
         }
     }
 
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDepthFunc(GL_ALWAYS);
+    std3D_BeginPostQuad();
+
+    int draw_bloom = jkPlayer_enableBloom && (pFb->enable_extra & 1);
+    GLuint bloomTex = draw_bloom ? std3D_RunBloomPyramid(pFb) : 0;
+
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
     glBindFramebuffer(GL_FRAMEBUFFER, preview->fbo);
     glViewport(0, 0, preview->w, preview->h);
 
-    GLfloat oldClearColor[4];
-    glGetFloatv(GL_COLOR_CLEAR_VALUE, oldClearColor);
     glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT);
-    glClearColor(oldClearColor[0], oldClearColor[1], oldClearColor[2], oldClearColor[3]);
-
-    int draw_bloom = jkPlayer_enableBloom && (pFb->enable_extra & 1);
-    if (draw_bloom)
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, pFb->blur1.fbo);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glBindFramebuffer(GL_FRAMEBUFFER, pFb->blur2.fbo);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glBindFramebuffer(GL_FRAMEBUFFER, pFb->blur3.fbo);
-        glClear(GL_COLOR_BUFFER_BIT);
-        glBindFramebuffer(GL_FRAMEBUFFER, pFb->blur4.fbo);
-        glClear(GL_COLOR_BUFFER_BIT);
-    }
 
     GLint gameplayFilter = jkPlayer_bNearestGameplay ? GL_NEAREST : GL_LINEAR;
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
@@ -2905,49 +3092,28 @@ static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
     glBindTexture(GL_TEXTURE_2D, pFb->tex0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
-    std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->tex0, 0, 0, 1.0, 1.0, jkPlayer_gamma, 0);
+    std3D_DrawPostPass(&std3D_texFboStage, preview, pFb->tex0, 0, 0, 1.0f, 1.0f, jkPlayer_gamma);
 
-    float rad_scale = (logicalW > 0) ? ((float)pFb->w / (float)logicalW) : 1.0f;
-    if (!draw_bloom)
-    {
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, pFb->tex1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
-        std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->tex1, 0, 0, 1.0, 1.0, jkPlayer_gamma, 0);
-    }
+    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, pFb->tex1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
+    if (bloomTex)
+        std3D_DrawPostPass(&std3D_texFboAddStage, preview, pFb->tex1, bloomTex, 0, 1.0f, 1.25f, jkPlayer_gamma);
     else
-    {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, pFb->tex1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        std3D_DrawPostPass(&std3D_texFboStage, preview, pFb->tex1, 0, 0, 1.0f, 1.0f, jkPlayer_gamma);
 
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur1, pFb->tex1, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur2, pFb->blur1.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur3, pFb->blur2.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &pFb->blur4, pFb->blur3.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-
-        float bloom_intensity = 1.0f;
-        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
-        std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->tex1, 0, 0, 1.0, 1.5, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->blur1.tex, 0, 0, 1.0, bloom_intensity * 1.5, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->blur2.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->blur3.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, preview, pFb->blur4.tex, 0, 0, 1.0, bloom_intensity * 0.8, jkPlayer_gamma, 0);
-    }
-
+    std3D_EndPostQuad();
+    glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    GL_tmpVerticesAmt = 0;
-    GL_tmpTrisAmt = 0;
     pFb->characterPreviewReady = 1;
 }
 
 void std3D_DrawSceneFbo()
 {
-    glEnable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
     glBlendEquation(GL_FUNC_ADD);
 
     int presentW = 640, presentH = 480;
@@ -2960,23 +3126,14 @@ void std3D_DrawSceneFbo()
 
     if (!jkGame_isDDraw)
     {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_TRUE);
         return;
     }
 
-    static float frameNum = 1.0;
-    //frameNum += (rand() % 16);
-
-    int draw_ssao = jkPlayer_enableSSAO;
-    int draw_bloom = jkPlayer_enableBloom;
-
-    float add_luma = (((float)rdroid_curColorEffects.add.x / 255.0f) * 0.2125)
-                     + (((float)rdroid_curColorEffects.add.y / 255.0f)* 0.7154)
-                     + (((float)rdroid_curColorEffects.add.z / 255.0f) * 0.0721); // FLEXTODO
-
-    // HACK: Force blinding shouldn't show the SSAO
-    if (add_luma >= 0.7) {
-        draw_ssao = 0;
-    }
+    int draw_ssao = std3D_ShouldDrawSSAO(std3D_pFb);
+    int draw_bloom = jkPlayer_enableBloom && (std3D_pFb->enable_extra & 1);
 
 #ifdef OPENJKDF2_ENABLE_CAPTURE
     if (Window_bRenderProbe) {
@@ -2985,189 +3142,177 @@ void std3D_DrawSceneFbo()
     }
 #endif
 
-    if (draw_bloom)
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur1.fbo);
-        glClear( GL_COLOR_BUFFER_BIT );
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur2.fbo);
-        glClear( GL_COLOR_BUFFER_BIT );
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur3.fbo);
-        glClear( GL_COLOR_BUFFER_BIT );
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur4.fbo);
-        glClear( GL_COLOR_BUFFER_BIT );
-    }
-
-    // Clear SSAO stuff
-    if (draw_ssao)
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->ssaoBlur1.fbo);
-        glClear( GL_COLOR_BUFFER_BIT );
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->ssaoBlur2.fbo);
-        glClear( GL_COLOR_BUFFER_BIT );
-    }
-
-    float rad_scale = (float)std3D_pFb->w / 640.0;
+    GLint gameplayFilter = jkPlayer_bNearestGameplay ? GL_NEAREST : GL_LINEAR;
+    glDepthFunc(GL_ALWAYS);
+    std3D_BeginPostQuad();
 
     if (!draw_ssao)
     {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-        GLint gameplayFilter = jkPlayer_bNearestGameplay ? GL_NEAREST : GL_LINEAR;
+        glDisable(GL_BLEND);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, std3D_pFb->tex0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->tex0, 0, 0, 1.0, 1.0, jkPlayer_gamma, 0);
+        std3D_DrawPostPass(&std3D_texFboStage, sceneOutput, std3D_pFb->tex0, 0, 0, 1.0f, 1.0f, jkPlayer_gamma);
     }
     else
     {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        
-        std3D_DrawSimpleTex(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->tex2, std3D_pFb->tex3, tiledrand_texture, frameNum, 0.0, 0.0, 0);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->ssaoBlur2, std3D_pFb->ssaoBlur1.tex, 0, 0, 14.0, 3.0, 1.0 * rad_scale, 1);
+        float invFullW = 1.0f / (float)(std3D_pFb->w > 0 ? std3D_pFb->w : 1);
+        float invFullH = 1.0f / (float)(std3D_pFb->h > 0 ? std3D_pFb->h : 1);
+        if (!std3D_pFb->bWorldSsaoComputed)
+        {
+            glDisable(GL_BLEND);
+            std3D_DrawPostPass(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, invFullW, 0.0f, invFullH);
+        }
+        else if (std3D_pFb->bPovDrawnAfterClear)
+        {
+            // Overlay POV weapon SSAO onto the pre-Z-clear world SSAO buffer where depthTex < 0.5.
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            std3D_DrawPostPass(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, invFullW, 1.0f, invFullH);
+        }
 
-        glBlendFunc(GL_SRC_ALPHA, GL_SRC_ALPHA);
-        GLint gameplayFilter = jkPlayer_bNearestGameplay ? GL_NEAREST : GL_LINEAR;
-        glActiveTexture(GL_TEXTURE0);
+        // 2-pass separable 9-tap H + V Gaussian blur on half-res R8 SSAO buffer
+        glDisable(GL_BLEND);
+        float invBlurW = 1.0f / (float)(std3D_pFb->ssaoBlurTemp.iw > 0 ? std3D_pFb->ssaoBlurTemp.iw : 1);
+        float invBlurH = 1.0f / (float)(std3D_pFb->ssaoBlur2.ih > 0 ? std3D_pFb->ssaoBlur2.ih : 1);
+        std3D_DrawPostPass(&std3D_blurGaussStage, &std3D_pFb->ssaoBlurTemp, std3D_pFb->ssaoBlur1.tex, 0, 0, invBlurW, 0.0f, 1.0f);
+        std3D_DrawPostPass(&std3D_blurGaussStage, &std3D_pFb->ssaoBlur2, std3D_pFb->ssaoBlurTemp.tex, 0, 0, 0.0f, invBlurH, 1.0f);
+
+        glActiveTexture(GL_TEXTURE0 + 1);
         glBindTexture(GL_TEXTURE_2D, std3D_pFb->tex0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
-        std3D_DrawSimpleTex(&std3D_ssaoMixStage, sceneOutput, std3D_pFb->ssaoBlur2.tex, std3D_pFb->tex0, 0, 0.0, 0.0, jkPlayer_gamma, 0);
+        std3D_DrawPostPass(&std3D_ssaoMixStage, sceneOutput, std3D_pFb->ssaoBlur2.tex, std3D_pFb->tex0, 0, 0.0f, 0.0f, jkPlayer_gamma);
     }
 
-    glBlendFunc(GL_SRC_ALPHA, GL_SRC_ALPHA);
+    GLuint bloomTex = draw_bloom ? std3D_RunBloomPyramid(std3D_pFb) : 0;
 
-    if (!draw_bloom)
-    {
-        GLint gameplayFilter = jkPlayer_bNearestGameplay ? GL_NEAREST : GL_LINEAR;
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, std3D_pFb->tex1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->tex1, 0, 0, 1.0, 1.0, jkPlayer_gamma, 0);
-    }
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, std3D_pFb->tex1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gameplayFilter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gameplayFilter);
+    if (bloomTex)
+        std3D_DrawPostPass(&std3D_texFboAddStage, sceneOutput, std3D_pFb->tex1, bloomTex, 0, 1.0f, 1.25f, jkPlayer_gamma);
+    else
+        std3D_DrawPostPass(&std3D_texFboStage, sceneOutput, std3D_pFb->tex1, 0, 0, 1.0f, 1.0f, jkPlayer_gamma);
 
-    if (draw_bloom)
-    {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, std3D_pFb->tex1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur1, std3D_pFb->tex1, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur2, std3D_pFb->blur1.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur3, std3D_pFb->blur2.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-        std3D_DrawSimpleTex(&std3D_blurStage, &std3D_pFb->blur4, std3D_pFb->blur3.tex, 0, 0, 16.0, 3.0, 2.0 * rad_scale, 1);
-
-        float bloom_intensity = 1.0;
-        glBlendFunc(GL_SRC_ALPHA, GL_SRC_ALPHA);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->tex1, 0, 0, 1.0, 1.5, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->blur1.tex, 0, 0, 1.0, bloom_intensity * 1.5, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->blur2.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->blur3.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
-        std3D_DrawSimpleTex(&std3D_texFboStage, sceneOutput, std3D_pFb->blur4.tex, 0, 0, 1.0, bloom_intensity * 0.8, jkPlayer_gamma, 0);
-    }
+    std3D_EndPostQuad();
+    glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
+static void std3D_BindTexUnits(rdDDrawSurface* tex)
 {
-    if (!tex) {
+    if (!tex)
+    {
         glActiveTexture(GL_TEXTURE0 + 3);
-        glBindTexture(GL_TEXTURE_2D, blank_tex); // emissive
+        glBindTexture(GL_TEXTURE_2D, blank_tex);
         glActiveTexture(GL_TEXTURE0 + 4);
-        glBindTexture(GL_TEXTURE_2D, blank_tex); // displace
-
+        glBindTexture(GL_TEXTURE_2D, blank_tex);
         glActiveTexture(GL_TEXTURE0 + 0);
         glBindTexture(GL_TEXTURE_2D, blank_tex_white);
-        glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
-        glUniform1i(uniform_blend_mode, 2);
         return;
     }
-    int tex_id = tex->texture_id;
-    glActiveTexture(GL_TEXTURE0 + 0);
-    if (tex_id == 0)
-        glBindTexture(GL_TEXTURE_2D, blank_tex_white);
-    else
-        glBindTexture(GL_TEXTURE_2D, tex_id);
 
-    int emiss_tex_id = tex->emissive_texture_id;
     glActiveTexture(GL_TEXTURE0 + 3);
-    if (emiss_tex_id == 0) {
-        glBindTexture(GL_TEXTURE_2D, blank_tex);
-    }
-    else {
-        //printf("emissive tex id %x\n", emiss_tex_id);
-        glBindTexture(GL_TEXTURE_2D, emiss_tex_id);
-
-        // HACK
-        if (tri[0].flags & 0x600) {
-            //glUniform1i(uniform_blend_mode, 6);
-            //last_flags |= 0x200;
-        }
-
-        
-        for (int i = 0; i < tris_left; i++) {
-            if (tri[i].texture != tex) break;
-            if (tri[i].flags & 0x600) {
-                //tri[i].flags |= 0x200;
-            }
-        }
-    }
-
-    int displace_tex_id = tex->displacement_texture_id;
+    glBindTexture(GL_TEXTURE_2D, tex->emissive_texture_id ? tex->emissive_texture_id : blank_tex);
     glActiveTexture(GL_TEXTURE0 + 4);
-    if (displace_tex_id == 0) {
-        glBindTexture(GL_TEXTURE_2D, blank_tex);
-    }
-    else {
-        glBindTexture(GL_TEXTURE_2D, displace_tex_id);
-    }
-    //if (tex->emissive_factor[0] != 0.0 || tex->emissive_factor[1] != 0.0 || tex->emissive_factor[2] != 0.0)
-    //    stdPlatform_Printf("%f %f %f\n", tex->emissive_factor[0], tex->emissive_factor[1], tex->emissive_factor[2]);
-    // Added: Preserve fullbright emissive intensity in offscreen sub-canvas
-    // previews regardless of the bloom setting.
-    float emissive_mult =
-        (jkPlayer_enableBloom && !std3D_pOffscreenCanvas)
-        ? 1.0f
-        : 5.0f;
-    glUniform3f(uniform_emissiveFactor, tex->emissive_factor[0] * emissive_mult, tex->emissive_factor[1] * emissive_mult, tex->emissive_factor[2] * emissive_mult);
-    glUniform4f(uniform_albedoFactor, tex->albedo_factor[0], tex->albedo_factor[1], tex->albedo_factor[2], tex->albedo_factor[3]);
-    if (tex->displacement_factor) {
-        //printf("%f\n", tex->displacement_factor);
-        //tex->displacement_factor = -0.4;
-    }
-    glUniform1f(uniform_displacement_factor, tex->displacement_factor);
+    glBindTexture(GL_TEXTURE_2D, tex->displacement_texture_id ? tex->displacement_texture_id : blank_tex);
     glActiveTexture(GL_TEXTURE0 + 0);
+    glBindTexture(GL_TEXTURE_2D, tex->texture_id ? tex->texture_id : blank_tex_white);
+}
 
-    if (!jkPlayer_enableTextureFilter)
-        glUniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_16BPP : TEX_MODE_WORLDPAL);
+static void std3D_ApplyTexUniforms(const std3DDefaultProgram* pProg, const rdDDrawSurface* tex)
+{
+    if (!tex)
+    {
+        glUniform3f(pProg->uniform_emissiveFactor, 0.0f, 0.0f, 0.0f);
+        glUniform4f(pProg->uniform_albedoFactor, 1.0f, 1.0f, 1.0f, 1.0f);
+        glUniform1f(pProg->uniform_displacement_factor, 0.0f);
+        glUniform1i(pProg->uniform_tex_mode, TEX_MODE_TEST);
+        return;
+    }
+
+    float emissive_mult = (jkPlayer_enableBloom && !std3D_pOffscreenCanvas) ? 1.0f : 5.0f;
+    glUniform3f(pProg->uniform_emissiveFactor,
+        tex->emissive_factor[0] * emissive_mult,
+        tex->emissive_factor[1] * emissive_mult,
+        tex->emissive_factor[2] * emissive_mult);
+    glUniform4f(pProg->uniform_albedoFactor,
+        tex->albedo_factor[0],
+        tex->albedo_factor[1],
+        tex->albedo_factor[2],
+        tex->albedo_factor[3]);
+    glUniform1f(pProg->uniform_displacement_factor, tex->displacement_factor);
+
+    int tex_mode;
+    if (tex->texture_id == 0)
+        tex_mode = TEX_MODE_TEST;
+    else if (!jkPlayer_enableTextureFilter)
+        tex_mode = tex->is_16bit ? TEX_MODE_16BPP : TEX_MODE_WORLDPAL;
     else
-        glUniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_BILINEAR_16BPP : TEX_MODE_BILINEAR);
-    
-     glActiveTexture(GL_TEXTURE0 + 0);
+        tex_mode = tex->is_16bit ? TEX_MODE_BILINEAR_16BPP : TEX_MODE_BILINEAR;
+    glUniform1i(pProg->uniform_tex_mode, tex_mode);
+}
 
-    if (tex_id == 0)
-        glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
+static void std3D_UploadSceneUniforms(const std3DDefaultProgram* pProg, const float d3dmat[16], float width, float height)
+{
+    glUniformMatrix4fv(pProg->uniform_mvp, 1, GL_FALSE, d3dmat);
+    glUniform2f(pProg->uniform_iResolution, width, height);
+    glUniform3f(pProg->uniform_tint, rdroid_curColorEffects.tint.x, rdroid_curColorEffects.tint.y, rdroid_curColorEffects.tint.z);
+    if (rdroid_curColorEffects.filter.x || rdroid_curColorEffects.filter.y || rdroid_curColorEffects.filter.z)
+        glUniform3f(pProg->uniform_filter,
+            rdroid_curColorEffects.filter.x ? 1.0f : 0.25f,
+            rdroid_curColorEffects.filter.y ? 1.0f : 0.25f,
+            rdroid_curColorEffects.filter.z ? 1.0f : 0.25f);
+    else
+        glUniform3f(pProg->uniform_filter, 1.0f, 1.0f, 1.0f);
+    glUniform1f(pProg->uniform_fade, rdroid_curColorEffects.fade);
+    glUniform3f(pProg->uniform_add,
+        (float)rdroid_curColorEffects.add.x / 255.0f,
+        (float)rdroid_curColorEffects.add.y / 255.0f,
+        (float)rdroid_curColorEffects.add.z / 255.0f);
+    glUniform1f(pProg->uniform_light_mult, std3D_pOffscreenCanvas ? 0.85f : (jkPlayer_enableBloom ? 0.9f : 0.85f));
+    glUniform3f(pProg->uniform_saberRgbColor, jkSaber_rgbRed, jkSaber_rgbGreen, jkSaber_rgbBlue);
+}
+
+static inline int std3D_BatchNeedsAlphaDiscard(const rdDDrawSurface* tex, int flags)
+{
+    // Fragment discard is only needed for depth-writing alpha-cutout / transparent draws.
+    return ((flags & 0x1000) != 0) && (((flags & 0x600) != 0) || (tex != NULL && tex->has_alpha));
+}
+
+static inline int std3D_BatchNeedsBlend(const rdDDrawSurface* tex, int flags)
+{
+    return ((flags & 0x600) != 0) || (tex != NULL && tex->has_alpha);
+}
+
+static inline int std3D_BlendModeForFlags(int flags)
+{
+    if (flags & 0x600)
+        return (flags & 0x200) ? D3DBLEND_INVSRCALPHA : D3DBLEND_SRCALPHA;
+    return D3DBLEND_ONE;
 }
 
 void std3D_DrawRenderList()
 {
     if (Main_bHeadless) return;
+    if (!GL_tmpTrisAmt)
+    {
+        std3D_ResetRenderList();
+        return;
+    }
 
-    //printf("Draw render list\n");
+    if (std3D_pFb->bWorldSsaoComputed)
+        std3D_pFb->bPovDrawnAfterClear = 1;
+
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
-    glUseProgram(programDefault);
+    glEnable(GL_DEPTH_TEST);
 
-    std3D_SetSceneDrawBuffers();
-    
-    last_tex = NULL;
-
-    // Generate aVertices list
     D3DVERTEX* vertexes = GL_tmpVertices;
-
-    float maxX, maxY, scaleX, scaleY, width, height;
 
     int surfW = 640, surfH = 480;
     Video_GetActiveCanvasSurfaceSize(&surfW, &surfH);
@@ -3179,29 +3324,33 @@ void std3D_DrawRenderList()
         internalHeight = (float)std3D_offscreenCanvasH;
     }
 
-    maxX = 1.0;
-    maxY = 1.0;
-    scaleX = 1.0/((double)internalWidth / 2.0);
-    scaleY = 1.0/((double)internalHeight / 2.0);
-    width = std3D_pFb->w;
-    height = std3D_pFb->h;
+    double scaleX = 1.0 / ((double)internalWidth / 2.0);
+    double scaleY = 1.0 / ((double)internalHeight / 2.0);
+    float width = (float)std3D_pFb->w;
+    float height = (float)std3D_pFb->h;
 
-    float zoom_yaspect = 1.0;
-    float zoom_xaspect = 1.0;
-    
-    float shift_add_x = 0;
-    float shift_add_y = 0;
-
+    float shift_add_x = 0.0f;
+    float shift_add_y = 0.0f;
     if (std3D_pOffscreenCanvas) {
-        shift_add_x = -(float)(std3D_pOffscreenCanvas->xStart * scaleX * zoom_xaspect);
-        shift_add_y = (float)(std3D_pOffscreenCanvas->yStart * scaleY * zoom_yaspect);
+        shift_add_x = -(float)(std3D_pOffscreenCanvas->xStart * scaleX);
+        shift_add_y = (float)(std3D_pOffscreenCanvas->yStart * scaleY);
     }
+
+    float d3dmat[16] = {
+        (float)scaleX, 0.0f, 0.0f, 0.0f,
+        0.0f, (float)(-scaleY), 0.0f, 0.0f,
+        0.0f, 0.0f, 1.0f, 0.0f,
+        (float)(-(internalWidth / 2.0f) * scaleX + shift_add_x),
+        (float)((internalHeight / 2.0f) * scaleY + shift_add_y),
+        (float)((!rdCamera_g_pCurCamera || rdCamera_g_pCurCamera->projectType == rdCameraProjectType_Perspective) ? -1.0f : 1.0f),
+        1.0f
+    };
+
+    glViewport(0, 0, (GLsizei)width, (GLsizei)height);
 
     glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
     glBufferData(GL_ARRAY_BUFFER, GL_tmpVerticesAmt * sizeof(D3DVERTEX), vertexes, GL_STREAM_DRAW);
-    
-    glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
-    glUniform1i(uniform_blend_mode, 2);
+
     glActiveTexture(GL_TEXTURE0 + 4);
     glBindTexture(GL_TEXTURE_2D, blank_tex);
     glActiveTexture(GL_TEXTURE0 + 3);
@@ -3212,285 +3361,141 @@ void std3D_DrawRenderList()
     glBindTexture(GL_TEXTURE_2D, worldpal_texture);
     glActiveTexture(GL_TEXTURE0 + 0);
     glBindTexture(GL_TEXTURE_2D, blank_tex_white);
-    
-    glUniform1i(uniform_tex, 0);
-    glUniform1i(uniform_worldPalette, 1);
-    glUniform1i(uniform_worldPaletteLights, 2);
-    glUniform1i(uniform_texEmiss, 3);
-    glUniform1i(uniform_displacement_map, 4);
-    
-    {
-    
-    float d3dmat[16] = {
-       (float)(maxX*scaleX*zoom_xaspect),      0,                                          0,      0, // right
-       0,                                       (float)(-maxY*scaleY*zoom_yaspect),               0,      0, // up
-       0,                                       0,                                          1,     0, // forward
-       (float)(-(internalWidth/2)*scaleX*zoom_xaspect + shift_add_x),  (float)((internalHeight/2)*scaleY*zoom_yaspect + shift_add_y),     (float)((!rdCamera_g_pCurCamera || rdCamera_g_pCurCamera->projectType == rdCameraProjectType_Perspective) ? -1 : 1),      1  // pos
-    };
-    
-    glUniformMatrix4fv(uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(0, 0, width, height);
-    
-    }
-
-    glUniform2f(uniform_iResolution, width, height);
-
-    //rdroid_curColorEffects.tint.x = 0.0;
-    //rdroid_curColorEffects.tint.y = 0.5;
-    //rdroid_curColorEffects.tint.z = 0.5;
-
-#if 0
-    //if (rdroid_curColorEffects.filter.x || rdroid_curColorEffects.filter.y || rdroid_curColorEffects.filter.z)
-    //if (rdroid_curColorEffects.tint.x || rdroid_curColorEffects.tint.y || rdroid_curColorEffects.tint.z)
-    if (rdroid_curColorEffects.add.x || rdroid_curColorEffects.add.y || rdroid_curColorEffects.add.z)
-    {
-        stdPlatform_Printf("a %f %f %f ", rdroid_curColorEffects.tint.x, rdroid_curColorEffects.tint.y, rdroid_curColorEffects.tint.z);
-        stdPlatform_Printf("%d %d %d ", rdroid_curColorEffects.filter.x, rdroid_curColorEffects.filter.y, rdroid_curColorEffects.filter.z);
-        stdPlatform_Printf("%d %d %d ", rdroid_curColorEffects.add.x, rdroid_curColorEffects.add.y, rdroid_curColorEffects.add.z);
-        stdPlatform_Printf("%f\n", rdroid_curColorEffects.fade);
-    }
-#endif
-
-    glUniform3f(uniform_tint, rdroid_curColorEffects.tint.x, rdroid_curColorEffects.tint.y, rdroid_curColorEffects.tint.z);
-    if (rdroid_curColorEffects.filter.x || rdroid_curColorEffects.filter.y || rdroid_curColorEffects.filter.z)
-        glUniform3f(uniform_filter, rdroid_curColorEffects.filter.x ? 1.0 : 0.25, rdroid_curColorEffects.filter.y ? 1.0 : 0.25, rdroid_curColorEffects.filter.z ? 1.0 : 0.25);
-    else
-        glUniform3f(uniform_filter, 1.0, 1.0, 1.0);
-    glUniform1f(uniform_fade, rdroid_curColorEffects.fade);
-    glUniform3f(uniform_add, (float)rdroid_curColorEffects.add.x / 255.0f, (float)rdroid_curColorEffects.add.y / 255.0f, (float)rdroid_curColorEffects.add.z / 255.0f);
-    glUniform3f(uniform_emissiveFactor, 0.0, 0.0, 0.0);
-    glUniform4f(uniform_albedoFactor, 1.0, 1.0, 1.0, 1.0);
-    glUniform1f(uniform_light_mult, std3D_pOffscreenCanvas ? 0.85 : (jkPlayer_enableBloom ? 0.9 : 0.85));
-    glUniform1f(uniform_displacement_factor, 1.0);
 
     rdTri* tris = GL_tmpTris;
-    rdLine* lines = GL_tmpLines;
-    
-    //glEnableVertexAttribArray(attribute_v_norm);
-
-    int last_tex_idx = 0;
-    //GLushort* world_data_elements = malloc(sizeof(GLushort) * 3 * GL_tmpTrisAmt);
-    for (int j = 0; j < GL_tmpTrisAmt; j++)
+    for (size_t j = 0; j < GL_tmpTrisAmt; j++)
     {
-        world_data_elements[(j*3)+0] = tris[j].v1;
-        world_data_elements[(j*3)+1] = tris[j].v2;
-        world_data_elements[(j*3)+2] = tris[j].v3;
+        world_data_elements[(j * 3) + 0] = tris[j].v1;
+        world_data_elements[(j * 3) + 1] = tris[j].v2;
+        world_data_elements[(j * 3) + 2] = tris[j].v3;
     }
 
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, world_ibo_triangle);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpTrisAmt * 3 * sizeof(GLushort), world_data_elements, GL_STREAM_DRAW);
-    
-    int do_batch = 0;
-    
-    //glDepthFunc(GL_LESS);
-    //glDepthMask(GL_TRUE);
-    //glCullFace(GL_FRONT);
 
-    if (last_tex) {
-        std3D_DoTex(last_tex, &tris[0], GL_tmpTrisAmt);
-    }
+    const std3DDefaultProgram* pCurProg = NULL;
+    int progSceneSynced[2] = {0, 0};
+    rdDDrawSurface* curTex = NULL;
+    int hasBoundTex = 0;
+    int curFlags = 0;
+    int hasBoundFlags = 0;
+    int curBlendEnabled = -1;
+    int curWriteNormals = -1;
+    size_t batchStart = 0;
 
-    last_flags = tris[0].flags;
-
-    // Added: Set custom RGB state for the first triangle batch.
-    glUniform1i(
-        uniform_saberRgbEnabled,
-        (last_flags& RD_TRI_FLAG_SABER_RGB) ? 1 : 0
-    );
-
-    glUniform3f(
-        uniform_saberRgbColor,
-        jkSaber_rgbRed,
-        jkSaber_rgbGreen,
-        jkSaber_rgbBlue
-    );
-
-    if (last_flags & 0x800) {
-        glDepthFunc(GL_LESS);
-        //glClear(GL_DEPTH_BUFFER_BIT);
-    }
-    else {
-        glDepthFunc(GL_ALWAYS);
-    }
-
-    if (last_flags & 0x600) {
-        
-        if (last_flags & 0x200) {
-            glUniform1i(uniform_blend_mode, D3DBLEND_INVSRCALPHA);
-            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        }
-        else {
-            glUniform1i(uniform_blend_mode, D3DBLEND_SRCALPHA);
-            glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-        }
-    }
-    else {
-        glUniform1i(uniform_blend_mode, D3DBLEND_ONE);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    }
-
-    if (last_flags & 0x1000)
+    for (size_t j = 0; j <= GL_tmpTrisAmt; j++)
     {
-        glDepthMask(GL_TRUE);
-    }
-    else
-    {
-        glDepthMask(GL_FALSE);
-    }
-
-    if (last_flags & 0x10000) {
-        glCullFace(GL_BACK);
-    }
-    else
-    {
-        glCullFace(GL_FRONT);
-    }
-    
-    for (int j = 0; j < GL_tmpTrisAmt; j++)
-    {
-        if (tris[j].texture != last_tex || tris[j].flags != last_flags)
+        if (j > 0 && (j == GL_tmpTrisAmt || tris[j].texture != curTex || tris[j].flags != curFlags))
         {
-            do_batch = 1;
+            size_t num_tris_batch = j - batchStart;
+            if (num_tris_batch > 0)
+            {
+                glDrawElements(GL_TRIANGLES, (GLsizei)(num_tris_batch * 3), GL_UNSIGNED_SHORT,
+                    (GLvoid*)(batchStart * 3 * sizeof(GLushort)));
+            }
+            if (j == GL_tmpTrisAmt)
+                break;
+            batchStart = j;
         }
-        
-        if (do_batch)
+
+        if (j > batchStart)
+            continue;
+
+        rdDDrawSurface* tex = tris[j].texture;
+        int flags = tris[j].flags;
+        test_idk = tex;
+
+        int useAlphaDiscard = std3D_BatchNeedsAlphaDiscard(tex, flags);
+        const std3DDefaultProgram* pWantProg = useAlphaDiscard ? &std3D_progDefaultAlphaDiscard : &std3D_progDefault;
+        int progChanged = (pWantProg != pCurProg);
+        if (progChanged)
         {
-            int num_tris_batch = j - last_tex_idx;
-            rdDDrawSurface* tex = tris[j].texture;
-
-
-            
-            test_idk = tex;
-
-            if (num_tris_batch)
+            pCurProg = pWantProg;
+            glUseProgram(pCurProg->program);
+            if (!progSceneSynced[useAlphaDiscard])
             {
-                //printf("batch %u~%u\n", last_tex_idx, j);
-                glDrawElements(GL_TRIANGLES, num_tris_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0]));
+                std3D_UploadSceneUniforms(pCurProg, d3dmat, width, height);
+                progSceneSynced[useAlphaDiscard] = 1;
             }
-
-            if (j == 0 || tex != last_tex)
-                std3D_DoTex(tex, &tris[j], GL_tmpTrisAmt-j);
-            
-            int changed_flags = (last_flags ^ tris[j].flags);
-
-            // Added: Switch RGB override when entering or leaving a saber batch.
-            if (changed_flags & RD_TRI_FLAG_SABER_RGB)
-            {
-                glUniform1i(
-                    uniform_saberRgbEnabled,
-                    (tris[j].flags & RD_TRI_FLAG_SABER_RGB) ? 1 : 0
-                );
-            }
-
-            if (changed_flags & 0x600)
-            {
-                if (tris[j].flags & 0x600) {
-                    
-                    if (tris[j].flags & 0x200) {
-                        glUniform1i(uniform_blend_mode, D3DBLEND_INVSRCALPHA);
-                        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-                    }
-                    else {
-                        //printf ("flags %x\n", tris[j].flags);
-                        glUniform1i(uniform_blend_mode, D3DBLEND_SRCALPHA);
-                        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-                    }
-                }
-                else {
-                    glUniform1i(uniform_blend_mode, D3DBLEND_ONE);
-                    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-                }
-            }
-            
-            if (changed_flags & 0x1800)
-            {
-                if (tris[j].flags & 0x800)
-                {
-                    glDepthFunc(GL_LESS);
-                }
-                else
-                {
-                    glDepthFunc(GL_ALWAYS);
-                    //glClear(GL_DEPTH_BUFFER_BIT);
-                }
-                
-                if (tris[j].flags & 0x1000)
-                {
-                    glDepthMask(GL_TRUE);
-                }
-                else
-                {
-                    glDepthMask(GL_FALSE);
-                }
-            }
-
-            if (changed_flags & 0x10000)
-            {
-                if (tris[j].flags & 0x10000) {
-                    glCullFace(GL_BACK);
-                }
-                else
-                {
-                    glCullFace(GL_FRONT);
-                }
-            }
-            
-            last_tex = tris[j].texture;
-            last_flags = tris[j].flags;
-            last_tex_idx = j;
-
-            do_batch = 0;
         }
-        //printf("tri %u: %u,%u,%u, flags %x\n", j, tris[j].v1, tris[j].v2, tris[j].v3, tris[j].flags);
-        
-        
-        /*int vert = tris[j].v1;
-        stdPlatform_Printf("%u: %f %f %f, %f %f %f, %f %f\n", vert, vertexes[vert].x, vertexes[vert].y, vertexes[vert].z,
-                                      vertexes[vert].nx, vertexes[vert].ny, vertexes[vert].nz,
-                                      vertexes[vert].tu, vertexes[vert].tv);
-        
-        vert = tris[j].v2;
-        stdPlatform_Printf("%u: %f %f %f, %f %f %f, %f %f\n", vert, vertexes[vert].x, vertexes[vert].y, vertexes[vert].z,
-                                      vertexes[vert].nx, vertexes[vert].ny, vertexes[vert].nz,
-                                      vertexes[vert].tu, vertexes[vert].tv);
-        
-        vert = tris[j].v3;
-        stdPlatform_Printf("%u: %f %f %f, %f %f %f, %f %f\n", vert, vertexes[vert].x, vertexes[vert].y, vertexes[vert].z,
-                                      vertexes[vert].nx, vertexes[vert].ny, vertexes[vert].nz,
-                                      vertexes[vert].tu, vertexes[vert].tv);*/
-    }
-    
-    int remaining_batch = GL_tmpTrisAmt - last_tex_idx;
 
-    if (remaining_batch)
-    {
-        glDrawElements(GL_TRIANGLES, remaining_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0]));
+        if (!hasBoundTex || tex != curTex)
+        {
+            std3D_BindTexUnits(tex);
+            std3D_ApplyTexUniforms(pCurProg, tex);
+        }
+        else if (progChanged)
+        {
+            std3D_ApplyTexUniforms(pCurProg, tex);
+        }
+
+        int changedFlags = hasBoundFlags ? (curFlags ^ flags) : ~0;
+
+        if (progChanged || (changedFlags & RD_TRI_FLAG_SABER_RGB))
+        {
+            glUniform1i(pCurProg->uniform_saberRgbEnabled, (flags & RD_TRI_FLAG_SABER_RGB) ? 1 : 0);
+        }
+
+        if (progChanged || (changedFlags & 0x600))
+        {
+            glUniform1i(pCurProg->uniform_blend_mode, std3D_BlendModeForFlags(flags));
+        }
+
+        int wantBlend = std3D_BatchNeedsBlend(tex, flags);
+        int blendJustEnabled = (wantBlend && curBlendEnabled != 1);
+        if (wantBlend != curBlendEnabled)
+        {
+            if (wantBlend)
+                glEnable(GL_BLEND);
+            else
+                glDisable(GL_BLEND);
+            curBlendEnabled = wantBlend;
+        }
+        if (wantBlend && (!hasBoundFlags || (changedFlags & 0x600) || blendJustEnabled))
+        {
+            if (flags & 0x600)
+                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            else
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        }
+
+        if (!hasBoundFlags || (changedFlags & 0x800))
+        {
+            glDepthFunc((flags & 0x800) ? GL_LESS : GL_ALWAYS);
+        }
+
+        int writeDepth = (flags & 0x1000) != 0;
+        if (!hasBoundFlags || (changedFlags & 0x1000))
+        {
+            glDepthMask(writeDepth ? GL_TRUE : GL_FALSE);
+        }
+        if (writeDepth != curWriteNormals)
+        {
+            std3D_SetSceneDrawBuffers(writeDepth);
+            curWriteNormals = writeDepth;
+        }
+
+        if (!hasBoundFlags || (changedFlags & 0x10000))
+        {
+            glCullFace((flags & 0x10000) ? GL_BACK : GL_FRONT);
+        }
+
+        curTex = tex;
+        curFlags = flags;
+        hasBoundTex = 1;
+        hasBoundFlags = 1;
     }
 
+    last_tex = curTex;
+    last_flags = curFlags;
+
+    glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-    
-    
-#if 0
-    // Draw all lines
-    world_data_elements = malloc(sizeof(GLushort) * 2 * GL_tmpLinesAmt);
-    for (int j = 0; j < GL_tmpLinesAmt; j++)
-    {
-        world_data_elements[(j*2)+0] = lines[j].v1;
-        world_data_elements[(j*2)+1] = lines[j].v2;
-    }
-    
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, world_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpLinesAmt * 2 * sizeof(GLushort), world_data_elements, GL_STREAM_DRAW);
-
-    // Perf: draw the count just uploaded rather than asking GL for the buffer's size (a GPU wait).
-    glDrawElements(GL_LINES, (GLsizei)(GL_tmpLinesAmt * 2), GL_UNSIGNED_SHORT, 0);
-#endif
-        
-    // Done drawing    
+    glDepthMask(GL_TRUE);
+    std3D_SetSceneDrawBuffers(1);
     glBindTexture(GL_TEXTURE_2D, worldpal_texture);
     glCullFace(GL_FRONT);
-    
+
     std3D_ResetRenderList();
 }
 
@@ -3591,6 +3596,45 @@ int std3D_ClearZBuffer()
     // (scene start + the POV weapon's clear) so the software path stays in lockstep with the HW one.
     rdZRaster_ClearZBuffer();
 #endif
+    if (!has_initted || !std3D_pFb || !std3D_pFb->fbo)
+        return 1;
+
+    // jkPlayer_DrawPov clears Z after sithDrawScene so the POV weapon renders in front of walls.
+    // Evaluate world SSAO from depthTex before clearing Z so the single depth texture serves both
+    // the 3D world and the POV weapon without a separate position G-buffer.
+    if (std3D_bSceneFboActive && !std3D_pOffscreenCanvas && rdroid_curAcceleration > 0)
+    {
+        if (GL_tmpTrisAmt > 0)
+            std3D_DrawRenderList();
+
+        if (rendered_tris > 0 && !std3D_pFb->bWorldSsaoComputed && std3D_ShouldDrawSSAO(std3D_pFb))
+        {
+            glDisable(GL_BLEND);
+            glDisable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
+            glCullFace(GL_FRONT);
+            std3D_DisableWorldVboAttribs();
+            float invFullW = 1.0f / (float)(std3D_pFb->w > 0 ? std3D_pFb->w : 1);
+            float invFullH = 1.0f / (float)(std3D_pFb->h > 0 ? std3D_pFb->h : 1);
+            std3D_DrawSimpleTex(&std3D_ssaoStage, &std3D_pFb->ssaoBlur1, std3D_pFb->depthTex, std3D_pFb->tex2, tiledrand_texture, invFullW, 0.0f, invFullH, 0);
+
+            std3D_BindWorldVboAttribs();
+
+            glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
+            std3D_SetSceneDrawBuffers(1);
+            glViewport(0, 0, std3D_pFb->w, std3D_pFb->h);
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_CULL_FACE);
+            glCullFace(GL_FRONT);
+            glDepthFunc(GL_LESS);
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            std3D_pFb->bWorldSsaoComputed = 1;
+            std3D_pFb->bPovDrawnAfterClear = 0;
+        }
+    }
+
     glDepthMask(GL_TRUE);
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
     glClear(GL_DEPTH_BUFFER_BIT);
@@ -3653,6 +3697,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     if (vbuf->format.format.is16bit)
     {
         texture->is_16bit = 1;
+        texture->has_alpha = is_alpha_tex ? 1 : 0;
 #if 1
         if (!is_alpha_tex)
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0,  GL_RGB, GL_UNSIGNED_SHORT_5_6_5_REV, image_8bpp);
@@ -3762,6 +3807,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
         texture->pDataDepthConverted = image_data;
 #endif
         texture->is_16bit = 0;
+        texture->has_alpha = 0;
         glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, image_8bpp);
 
         texture->pDataDepthConverted = NULL;
@@ -4481,6 +4527,7 @@ void std3D_PurgeTextureEntry(int i) {
 
     tex->texture_loaded = 0;
     tex->texture_id = 0;
+    tex->has_alpha = 0;
 
     std3D_aLoadedSurfaces[i] = NULL;
     --std3D_occupiedTextureSlots;

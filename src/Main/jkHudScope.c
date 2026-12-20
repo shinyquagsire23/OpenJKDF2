@@ -179,10 +179,6 @@ void jkHudScope_Draw(void)
 #ifndef SDL2_RENDER
     tVBuffer* pOverlayBuffer = Video_pMenuBuffer;
     rdCanvas* pOverlayCanvas = Video_pCanvas;
-#else
-    tVBuffer* pOverlayBuffer = Video_pCanvasOverlayMap->pVBuffer;
-    rdCanvas* pOverlayCanvas = Video_pCanvasOverlayMap;
-    stdDisplay_VBufferLock(pOverlayBuffer);
 #endif
 
     do 
@@ -194,9 +190,5 @@ void jkHudScope_Draw(void)
 #endif
         pBmIter++;
     } while (pBmIter < &jkHudScope_aBitmaps[1]);
-
-#ifdef SDL2_RENDER
-    stdDisplay_VBufferUnlock(pOverlayBuffer);
-#endif
 }
 

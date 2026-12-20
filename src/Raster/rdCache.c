@@ -1452,6 +1452,13 @@ static inline int rdCache_TriCmp(const rdTri *a, const rdTri *b)
     if ( (a->flags & 0x200) != (b->flags & 0x200) )
         return (a->flags & 0x200) ? 1 : -1;
 
+#ifdef SDL2_RENDER
+    int alpha_a = ((a->flags & 0x400) != 0) || (a->texture && a->texture->has_alpha);
+    int alpha_b = ((b->flags & 0x400) != 0) || (b->texture && b->texture->has_alpha);
+    if ( alpha_a != alpha_b )
+        return alpha_a - alpha_b;
+#endif
+
     rdDDrawSurface *tex_a = a->texture;
     rdDDrawSurface *tex_b = b->texture;
 

@@ -1065,6 +1065,7 @@ typedef struct rdDDrawSurface
     void* displacement_data;
     void* pDataDepthConverted;
     int32_t skip_jkgm;
+    int32_t has_alpha;
     jkgm_cache_entry_t* cache_entry;
 #endif
 } rdDDrawSurface;
@@ -1200,6 +1201,7 @@ typedef struct tVBuffer
 
 // Added: tVBuffer GPU/offscreen usage flags
 #define STDVBUFFER_USAGE_OFFSCREEN_3D (1u << 0)
+#define STDVBUFFER_USAGE_ALL_ZERO     (1u << 1)
 
 typedef struct rdColor24
 {

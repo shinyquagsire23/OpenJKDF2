@@ -72,12 +72,10 @@ uniform vec3 saberRgbColor;
 in vec4 f_color;
 in float f_light;
 in vec2 f_uv;
-in vec3 f_coord;
 
 layout(location = 0) out vec4 fragColor;
 layout(location = 1) out vec4 fragColorEmiss;
-layout(location = 2) out vec4 fragColorPos;
-layout(location = 3) out vec4 fragColorNormal;
+layout(location = 2) out vec4 fragColorNormal;
 
 float luminance(vec3 c_rgb)
 {
@@ -252,17 +250,19 @@ vec4 bilinear_paletted_light(float index)
 
 void main(void)
 {
-    float originalZ = gl_FragCoord.z / gl_FragCoord.w;
-    vec3 adjusted_coords = vec3(f_coord.x/iResolution.x, f_coord.y/iResolution.y, originalZ);
     vec3 adjusted_coords_norms = vec3(gl_FragCoord.x/iResolution.x, gl_FragCoord.y/iResolution.y, 1.0/gl_FragCoord.z);
-    vec3 adjusted_coords_parallax = vec3(adjusted_coords_norms.x - 0.5, adjusted_coords_norms.y - 0.5, gl_FragCoord.z);
     vec3 face_normals = normals(adjusted_coords_norms);
-    vec3 face_normals_parallax = normals(adjusted_coords_parallax);
 
     vec2 adj_texcoords = f_uv;
     if(displacement_factor != 0.0) {
+        vec3 adjusted_coords_parallax = vec3(adjusted_coords_norms.x - 0.5, adjusted_coords_norms.y - 0.5, gl_FragCoord.z);
+        vec3 face_normals_parallax = normals(adjusted_coords_parallax);
         adj_texcoords = parallax_mapping(f_uv, face_normals_parallax, adjusted_coords_parallax);
     }
+
+#ifndef ALPHA_DISCARD
+    bool alpha_culled = false;
+#endif
 
     vec4 sampled = texture(tex, adj_texcoords);
     vec4 sampledEmiss = texture(texEmiss, adj_texcoords);
@@ -290,7 +290,13 @@ void main(void)
 
     {
         if (index == 0.0 && (blend_mode == D3DBLEND_SRCALPHA || blend_mode == D3DBLEND_INVSRCALPHA))
+        {
+#ifdef ALPHA_DISCARD
             discard;
+#else
+            alpha_culled = true;
+#endif
+        }
 
         // Makes sure light is in a sane range
         float light = clamp(f_light, 0.0, 1.0);
@@ -320,7 +326,11 @@ void main(void)
         color_add = bilinear_paletted_light(index);
 
         if (sampled_color.a < 0.01) {
+#ifdef ALPHA_DISCARD
             discard;
+#else
+            alpha_culled = true;
+#endif
         }
 
         // Cutout textures (leaves, grates, railings) are solid or see-through, like the
@@ -328,9 +338,15 @@ void main(void)
         // solid and draw it solid.
         if (blend_mode == D3DBLEND_SRCALPHA) {
             if (sampled_color.a < 0.5) {
+#ifdef ALPHA_DISCARD
                 discard;
+#else
+                alpha_culled = true;
+#endif
             }
-            sampled_color = vec4(sampled_color.rgb / sampled_color.a, 1.0);
+            else {
+                sampled_color = vec4(sampled_color.rgb / sampled_color.a, 1.0);
+            }
         }
     }
 #endif
@@ -340,7 +356,11 @@ void main(void)
     if (blend_mode == D3DBLEND_INVSRCALPHA)
     {
         if (vertex_color.a < 0.01) {
+#ifdef ALPHA_DISCARD
             discard;
+#else
+            alpha_culled = true;
+#endif
         }
         //albedoFactor_copy.a = (1.0 - albedoFactor_copy.a);
         //vertex_color.a = (1.0 - vertex_color.a);
@@ -360,8 +380,20 @@ void main(void)
     float orig_alpha = main_color.a;
 
     if (main_color.a < 0.01 && sampledEmiss.r == 0.0 && sampledEmiss.g == 0.0 && sampledEmiss.b == 0.0) {
+#ifdef ALPHA_DISCARD
         discard;
+#else
+        alpha_culled = true;
+#endif
     }
+#ifndef ALPHA_DISCARD
+    if (alpha_culled) {
+        fragColor = vec4(0.0);
+        fragColorEmiss = vec4(0.0);
+        fragColorNormal = vec4(0.0);
+        return;
+    }
+#endif
     
     // Translucent faces (water, glass): the original D3D renderer drew them with
     // SRCBLEND=SRCALPHA, DESTBLEND=INVSRCALPHA and MODULATE, so the face's vertex
@@ -490,8 +522,11 @@ fragColorEmiss = finalEmiss;
     //test_norms.xyz *= dot(vec3(1.0, 0.0, -0.7), face_normals);
     //fragColor = test_norms;
 
-    fragColorPos = vec4(adjusted_coords.x, adjusted_coords.y, adjusted_coords.z, should_write_normals);
-    fragColorNormal = vec4(face_normals, should_write_normals);
+    vec2 encoded_normal = face_normals.xy * 0.5 + 0.5;
+    if (blend_mode == D3DBLEND_SRCALPHA || blend_mode == D3DBLEND_INVSRCALPHA) {
+        encoded_normal *= should_write_normals;
+    }
+    fragColorNormal = vec4(encoded_normal, 0.0, should_write_normals);
     // No gl_FragDepth here: it only wrote back gl_FragCoord.z, the depth the GPU already
     // had, and writing depth from a shader turns off the early depth test, so every
     // hidden pixel ran this whole shader.

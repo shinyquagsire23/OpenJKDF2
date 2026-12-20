@@ -1,46 +1,45 @@
 uniform sampler2D tex;
-uniform vec2 iResolution;
 uniform float param1;
 uniform float param2;
 uniform float param3;
-in vec4 f_color;
 in vec2 f_uv;
-in vec3 f_coord;
 out vec4 fragColor;
 
 void main(void)
 {
-    float Pi = 6.28318530718; // Pi*2
-    
-    // GAUSSIAN BLUR SETTINGS {{{
-    float Directions = param1; // BLUR DIRECTIONS (Default 16.0 - More is better but slower)
-    float Quality = param2; // BLUR QUALITY (Default 4.0 - More is better but slower)
-    float Size = param3; // BLUR SIZE (Radius)
-    // GAUSSIAN BLUR SETTINGS }}}
-   
-    vec2 Radius = Size/iResolution.xy;
-    
-    // Pixel colour
-    vec4 Color = texture(tex, f_uv, 1.0);
-    
-    // Blur calculations
-    int nDirections = int(Directions + 0.5);
-    int nQuality = int(Quality + 0.5);
-    for (int di = 0; di < nDirections; di++)
-    {
-        float d = float(di) * Pi / Directions;
-        for (int qi = 1; qi <= nQuality; qi++)
-        {
-            float i = float(qi) / Quality;
-            Color += texture( tex, f_uv+vec2(cos(d),sin(d))*Radius*i, 1.0);     
-        }
-    }
-    
-    // Output to screen
-    Color /= Quality * Directions;// - (Directions == 16.0 ? 15.0 : 0.0); // HACK
+#if defined(BLUR_KAWASE_DOWN)
+    // 5-tap Dual Kawase 4x4 bilinear tent downsample; (param1, param2) = 0.5 / srcResolution.xy.
+    vec2 d = vec2(param1, param2);
+    vec3 c = texture(tex, f_uv).rgb * 0.5;
+    c += (texture(tex, f_uv + vec2(-d.x, -d.y)).rgb
+        + texture(tex, f_uv + vec2( d.x, -d.y)).rgb
+        + texture(tex, f_uv + vec2(-d.x,  d.y)).rgb
+        + texture(tex, f_uv + vec2( d.x,  d.y)).rgb) * 0.125;
+    fragColor = vec4(c * param3, 1.0);
+#elif defined(BLUR_KAWASE_UP)
+    // 8-tap Dual Kawase bilinear tent upsample; (param1, param2) = 0.5 / coarseResolution.xy.
+    // Accumulated onto finer mip via hardware GL_ONE / GL_CONSTANT_COLOR blend (no second texture read).
+    vec2 d = vec2(param1, param2);
+    vec2 d2 = d + d;
+    vec3 c = (texture(tex, f_uv + vec2(-d.x, -d.y)).rgb
+            + texture(tex, f_uv + vec2( d.x, -d.y)).rgb
+            + texture(tex, f_uv + vec2(-d.x,  d.y)).rgb
+            + texture(tex, f_uv + vec2( d.x,  d.y)).rgb) * (2.0 / 12.0);
+    c += (texture(tex, f_uv + vec2(-d2.x,  0.0)).rgb
+        + texture(tex, f_uv + vec2( d2.x,  0.0)).rgb
+        + texture(tex, f_uv + vec2( 0.0, -d2.y)).rgb
+        + texture(tex, f_uv + vec2( 0.0,  d2.y)).rgb) * (1.0 / 12.0);
+    fragColor = vec4(c * param3, 1.0);
+#else
+    // Bilinear-optimized 9-tap separable 1D Gaussian on R8 SSAO; (param1, param2) = axis / srcResolution.xy.
+    vec2 stepUv = vec2(param1, param2);
+    vec2 off1 = stepUv * 1.3846153846;
+    vec2 off2 = stepUv * 3.2307692308;
 
-    fragColor = Color;
-    //fragColor.a = 1.0;
-
-    //fragColor = vec4(1.0, 1.0, 0.0, 0.5);
+    float c = texture(tex, f_uv).r * 0.2270270270;
+    c += (texture(tex, f_uv + off1).r + texture(tex, f_uv - off1).r) * 0.3162162162;
+    c += (texture(tex, f_uv + off2).r + texture(tex, f_uv - off2).r) * 0.0702702703;
+    c *= param3;
+    fragColor = vec4(c, c, c, 1.0);
+#endif
 }
