@@ -19,6 +19,7 @@
 #include "Gui/jkGUIDialog.h"   // Added: PNG menu background support
 #include "Win95/Video.h"
 #include "Main/Main.h"
+#include "Main/jkRes.h"
 #include "stdPlatform.h"
 #include "jk.h"
 #include "types.h"
@@ -85,6 +86,7 @@ typedef struct jkGuiPngFontGlyph
 static stdBitmap* jkGuiRend_pPngBgBitmap = NULL;
 static int jkGuiRend_pngCurBmIdx = -2;
 static uint64_t jkGuiRend_pngMissingBmMask = 0;
+static uint32_t jkGuiRend_pngResourceGeneration = 0;
 static rdRect jkGuiRend_aOpaqueSubrects[JKGUI_MAX_OPAQUE_SUBRECTS];
 static int jkGuiRend_numOpaqueSubrects = 0;
 static jkGuiPngFontGlyph jkGuiRend_aPngFontGlyphs[JKGUI_MAX_PNG_FONT_GLYPHS];
@@ -189,6 +191,15 @@ static void jkGuiRend_SyncMenuPngBackground(jkGuiMenu* menu)
         return;
     }
 
+    // Added: Reconsider PNG replacements after resource hierarchy changes.
+    uint32_t generation = jkRes_GetResourceGeneration();
+    if (jkGuiRend_pngResourceGeneration != generation)
+    {
+        jkGuiRend_pngResourceGeneration = generation;
+        jkGuiRend_pngMissingBmMask = 0;
+        jkGuiRend_FreePngBackground();
+    }
+
     int bmIdx = jkGuiRend_ResolveMenuBmIdx(menu);
     if (bmIdx == jkGuiRend_pngCurBmIdx)
         return;
@@ -211,17 +222,21 @@ static void jkGuiRend_SyncMenuPngBackground(jkGuiMenu* menu)
         filename = strrchr(bmPath, '/');
     filename = filename ? filename + 1 : bmPath;
 
+    // Added: Preserve resource priority for PNG menu replacements.
+    char originalPath[256];
     char pngPath[256];
-    stdString_snprintf(pngPath, sizeof(pngPath), "RESOURCE/ui/bm/%s", filename);
+    stdString_snprintf(originalPath, sizeof(originalPath), "ui\\bm\\%s", filename);
+    stdString_SafeStrCopy(pngPath, originalPath, sizeof(pngPath));
     char* extension = strrchr(pngPath, '.');
-    if (!extension || __strcmpi(extension, ".bm") != 0)
+    if (!extension || __strcmpi(extension, ".bm") != 0 ||
+        strlen(pngPath) + 1 >= sizeof(pngPath))
     {
         jkGuiRend_pngMissingBmMask |= (1ULL << bmIdx);
         return;
     }
     strcpy(extension, ".png");
 
-    jkGuiRend_pPngBgBitmap = stdBitmap_NewFromPng(pngPath, 1);
+    jkGuiRend_pPngBgBitmap = stdBitmap_NewFromPng(originalPath, pngPath, 1);
     if (jkGuiRend_pPngBgBitmap)
     {
         stdPlatform_Printf(

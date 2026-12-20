@@ -28,6 +28,16 @@ int stdPng_LoadAsRgba(
     uint8_t** outRgbaData
 );
 
+// Added: Priority-aware PNG replacement loading.
+int stdPng_LoadReplacementAsRgba(
+    const char* originalPath,
+    const char* replacementPath,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    uint8_t** outRgbaData
+);
+
 #ifdef __cplusplus
 }
 #endif

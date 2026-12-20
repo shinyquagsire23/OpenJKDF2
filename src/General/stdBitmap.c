@@ -562,15 +562,21 @@ int stdBitmap_NewEntry(stdBitmap *bitmap, uint32_t numMips, int palFmt, int fiel
 }
 
 // Added: Create a standalone RGBA8 stdBitmap backed by a PNG file (e.g. HD menu backgrounds).
-stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear)
+stdBitmap* stdBitmap_NewFromPng(
+    const char* originalPath,
+    const char* pngPath,
+    int bLinear
+)
 {
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    if (!pngPath || !pngPath[0] || !std3D_GetCaps()->bHasRgbaTextures)
+    if (!originalPath || !originalPath[0] ||
+        !pngPath || !pngPath[0] || !std3D_GetCaps()->bHasRgbaTextures)
         return NULL;
 
     int w = 0, h = 0, hasAlpha = 0;
     uint8_t* rgba = NULL;
-    if (!stdPng_LoadAsRgba(pngPath, &w, &h, &hasAlpha, &rgba))
+    if (!stdPng_LoadReplacementAsRgba(
+            originalPath, pngPath, &w, &h, &hasAlpha, &rgba))
         return NULL;
 
     stdBitmap* bmp = (stdBitmap*)STD_ALLOC(sizeof(stdBitmap));
@@ -594,6 +600,7 @@ stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear)
     bmp->bPngLinear = bLinear ? 1 : 0;
     return bmp;
 #else
+    (void)originalPath;
     (void)pngPath;
     (void)bLinear;
     return NULL;
@@ -601,10 +608,16 @@ stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear)
 }
 
 // Added: Validate and attach a 2x..4x RGBA8 PNG atlas onto an existing SFT stdBitmap.
-int stdBitmap_AttachPngFontAtlas(stdBitmap* pBitmap, const char* pngPath)
+int stdBitmap_AttachPngFontAtlas(
+    stdBitmap* pBitmap,
+    const char* originalPath,
+    const char* pngPath
+)
 {
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-    if (!pBitmap || !pngPath || !pngPath[0] || !std3D_GetCaps()->bHasRgbaTextures || !pBitmap->mipSurfaces || !pBitmap->mipSurfaces[0])
+    if (!pBitmap || !originalPath || !originalPath[0] ||
+        !pngPath || !pngPath[0] || !std3D_GetCaps()->bHasRgbaTextures ||
+        !pBitmap->mipSurfaces || !pBitmap->mipSurfaces[0])
         return 0;
 
     int origW = (int)pBitmap->mipSurfaces[0]->format.width;
@@ -614,7 +627,8 @@ int stdBitmap_AttachPngFontAtlas(stdBitmap* pBitmap, const char* pngPath)
 
     int w = 0, h = 0, hasAlpha = 0;
     uint8_t* rgba = NULL;
-    if (!stdPng_LoadAsRgba(pngPath, &w, &h, &hasAlpha, &rgba))
+    if (!stdPng_LoadReplacementAsRgba(
+            originalPath, pngPath, &w, &h, &hasAlpha, &rgba))
         return 0;
 
     int matchedScale = 0;
@@ -655,6 +669,7 @@ int stdBitmap_AttachPngFontAtlas(stdBitmap* pBitmap, const char* pngPath)
     return matchedScale;
 #else
     (void)pBitmap;
+    (void)originalPath;
     (void)pngPath;
     return 0;
 #endif
