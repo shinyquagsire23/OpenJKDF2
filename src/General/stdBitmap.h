@@ -99,8 +99,16 @@ int stdBitmap_EnsureData(stdBitmap *pBitmap);
 int stdBitmap_UnloadData(stdBitmap* pBitmap);
 
 // Added: RGBA8 PNG standalone bitmap and HD font atlas attachment
-stdBitmap* stdBitmap_NewFromPng(const char* pngPath, int bLinear);
-int stdBitmap_AttachPngFontAtlas(stdBitmap* pBitmap, const char* pngPath);
+stdBitmap* stdBitmap_NewFromPng(
+    const char* originalPath,
+    const char* pngPath,
+    int bLinear
+);
+int stdBitmap_AttachPngFontAtlas(
+    stdBitmap* pBitmap,
+    const char* originalPath,
+    const char* pngPath
+);
 
 //static rdTexFormat* (*stdBitmap_ConvertColorFormat)(rdTexFormat *formatTo, stdBitmap *bitmap) = (void*)stdBitmap_ConvertColorFormat_ADDR;
 

@@ -8,6 +8,7 @@
 #include "Win95/stdDisplay.h"
 #include "Win95/std.h"
 #include "Platform/std3D.h"
+#include "Main/jkRes.h"
 #include "World/jkPlayer.h"
 #include "jk.h"
 
@@ -26,10 +27,13 @@ static int stdFont_CopyGlyph(
 #ifdef STD3D_SUPPORTS_HD_ASSETS
 
 #define STDFONT_MISSING_PNG_CACHE_CAP 64
-static char stdFont_aMissingPngNames[STDFONT_MISSING_PNG_CACHE_CAP][32];
-static int stdFont_numMissingPngNames = 0;
+#define STDFONT_PNG_PATH_CAP 256
 
-// Added: PNG font replacement - construct optional PNG atlas filename and attach to font->pBitmap.
+static char stdFont_aMissingPngPaths[STDFONT_MISSING_PNG_CACHE_CAP][STDFONT_PNG_PATH_CAP];
+static int stdFont_numMissingPngPaths = 0;
+static uint32_t stdFont_pngResourceGeneration = 0;
+
+// Added: Attach optional PNG atlases while respecting resource priority.
 static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
 {
     if (!font || !font->pBitmap || !fpath)
@@ -38,52 +42,40 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
     if (!font->pBitmap->mipSurfaces || !font->pBitmap->mipSurfaces[0])
         return;
 
-    char pngPath[256];
-    const char* filename = fpath;
+    char pngPath[STDFONT_PNG_PATH_CAP];
+    size_t pathLen = strlen(fpath);
 
-    for (const char* p = fpath; *p; p++)
-    {
-        if (*p == '\\' || *p == '/')
-            filename = p + 1;
-    }
-
-    size_t len = strlen(filename);
-    if (len < 5 || len >= 200)
+    if (pathLen < 5 || pathLen >= sizeof(pngPath))
         return;
 
-    if (__strcmpi(filename + len - 4, ".sft") != 0)
+    if (__strcmpi(fpath + pathLen - 4, ".sft") != 0)
         return;
 
-    size_t baseLen = len - 4;
-    char baseName[200];
-    memcpy(baseName, filename, baseLen);
-    baseName[baseLen] = '\0';
-
-    if (baseLen < sizeof(stdFont_aMissingPngNames[0]))
+    // Added: Clear cached failures when the resource hierarchy changes.
+    uint32_t generation = jkRes_GetResourceGeneration();
+    if (stdFont_pngResourceGeneration != generation)
     {
-        for (int i = 0; i < stdFont_numMissingPngNames; i++)
-        {
-            if (__strcmpi(stdFont_aMissingPngNames[i], baseName) == 0)
-                return;
-        }
+        stdFont_pngResourceGeneration = generation;
+        stdFont_numMissingPngPaths = 0;
     }
 
-    stdString_snprintf(
-        pngPath,
-        sizeof(pngPath),
-        "RESOURCE/ui/sft/%s.png",
-        baseName
-    );
-
-    if (!stdBitmap_AttachPngFontAtlas(font->pBitmap, pngPath))
+    for (int i = 0; i < stdFont_numMissingPngPaths; i++)
     {
-        if (baseLen < sizeof(stdFont_aMissingPngNames[0]) &&
-            stdFont_numMissingPngNames < STDFONT_MISSING_PNG_CACHE_CAP)
+        if (__strcmpi(stdFont_aMissingPngPaths[i], fpath) == 0)
+            return;
+    }
+
+    stdString_SafeStrCopy(pngPath, fpath, sizeof(pngPath));
+    strcpy(pngPath + pathLen - 4, ".png");
+
+    if (!stdBitmap_AttachPngFontAtlas(font->pBitmap, fpath, pngPath))
+    {
+        if (stdFont_numMissingPngPaths < STDFONT_MISSING_PNG_CACHE_CAP)
         {
             stdString_SafeStrCopy(
-                stdFont_aMissingPngNames[stdFont_numMissingPngNames++],
-                baseName,
-                sizeof(stdFont_aMissingPngNames[0])
+                stdFont_aMissingPngPaths[stdFont_numMissingPngPaths++],
+                fpath,
+                sizeof(stdFont_aMissingPngPaths[0])
             );
         }
     }
