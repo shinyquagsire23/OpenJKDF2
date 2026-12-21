@@ -57,6 +57,7 @@ extern void* worldpal_data;
 extern rdDDrawSurface* std3D_aLoadedSurfaces[1024];
 extern GLuint std3D_aLoadedTextures[1024];
 extern size_t std3D_loadedTexturesAmt;
+extern size_t std3D_loadedEmissiveTexturesAmt;
 extern int jkPlayer_enableTextureFilter;
 extern int jkPlayer_bEnableJkgm;
 extern int jkPlayer_bEnableTexturePrecache;
@@ -746,6 +747,9 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         texture->is_16bit = 1;
         texture->has_alpha = (entry->albedo_hasAlpha != 0 || albedo_factor[3] < 0.999f) ? 1 : 0;
         texture->texture_loaded = 1;
+
+        if (texture->emissive_texture_id != 0)
+            ++std3D_loadedEmissiveTexturesAmt;
 
         glBindTexture(GL_TEXTURE_2D, worldpal_texture);
 
