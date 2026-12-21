@@ -51,6 +51,7 @@ void sithControl_RegisterAxisFunction(int functionId, uint32_t flag);
 void sithControl_ResetCrouchToggle(void);
 void sithControl_Reset();
 void sithControl_RegisterControlFunctions();
+void sithControl_ReleaseTurnRate(SithThing* player);
 void sithControl_Update(flex_t secDeltaTime, int msecDeltaTime);
 void sithControl_RegisterControlCallback(sithControl_handler_t pfCallback);
 MATH_FUNC int sithControl_HandlePlayer(SithThing *player_, flex_t a2);
