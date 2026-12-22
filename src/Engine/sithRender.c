@@ -2753,12 +2753,17 @@ void sithRender_RenderThings()
                 
                 if ( rdroid_curAcceleration > 0 || thingIter->renderData.type != RD_THING_SPRITE3 || sithRender_numSpritesToDraw < 8 )
                 {
+#ifdef JKM_LIGHTING
+                    // Added: static 3DO architecture that a JK level gave its own ARCHLIGHTING record, but not the LEVELGEO flag
+                    int bBakedArch = !Main_bMotsCompat && thingIter->renderData.type == RD_THING_MODEL3
+                        && thingIter->archlightIdx >= 0 && thingIter->archlightIdx < sithWorld_g_pCurrentWorld->numArchLights;
+#endif
                     // Allow aThings to peek their light around corners w/o screwing with frustums
 #ifdef QOL_IMPROVEMENTS
                     // Added: sample baked 3DO floor lighting or unbaked LEIA static point lights for non-architecture things
                     flex_t thingAmbient = a2;
 #ifdef SITHRENDER_LEIA_LIGHTING
-                    if (bHasSectorLeia)
+                    if (bHasSectorLeia && !bBakedArch)
                     {
                         flex_t baseExtra = stdMath_Clamp(v1->extraLight + sithRender_008d4098, 0.0, 1.0);
                         if (thingIter->renderData.type == RD_THING_MODEL3)
@@ -2940,7 +2945,7 @@ void sithRender_RenderThings()
 
                     lightMode = thingIter->renderData.desiredLightMode;
 #ifdef SITHRENDER_LEIA_LIGHTING
-                    flex_t fullLitCheck = (bHasSectorLeia && thingIter->renderData.type == RD_THING_MODEL3) ? thingAmbient : a2;
+                    flex_t fullLitCheck = (bHasSectorLeia && !bBakedArch && thingIter->renderData.type == RD_THING_MODEL3) ? thingAmbient : a2;
                     if ( fullLitCheck >= 1.0 )
 #else
                     if ( a2 >= 1.0 )
@@ -2977,9 +2982,18 @@ void sithRender_RenderThings()
                     }
 
 #ifdef SITHRENDER_LEIA_LIGHTING
-                    int bBindLeiaThing = (bHasSectorLeia && thingIter->renderData.type == RD_THING_MODEL3);
+                    int bBindLeiaThing = (bHasSectorLeia && !bBakedArch && thingIter->renderData.type == RD_THING_MODEL3);
                     if (bBindLeiaThing)
                         sithLeiaLighting_BeginDraw(v1, &thingIter->position, yval < (flex_d_t)1.8 ? 1 : 0);
+#endif
+#ifdef JKM_LIGHTING
+                    if (bBakedArch)
+                    {
+                        // Added: bind the baked light, as sithRender_RenderSectors does for LEVELGEO things
+                        if (sithRender_DrawLevelGeometryThing(thingIter))
+                            ++sithRender_nongeoThingsDrawn;
+                    }
+                    else
 #endif
                     if (sithRender_RenderThing(thingIter) ) // MOTS added: flag check
                         ++sithRender_nongeoThingsDrawn;
