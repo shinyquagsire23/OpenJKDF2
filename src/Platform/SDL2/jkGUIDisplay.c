@@ -16,6 +16,25 @@
 #include "Win95/Window.h"
 #include "Platform/std3D.h"
 
+#ifdef TARGET_CAN_JKGM
+static int jkGuiDisplay_bBloomRequired = 0;
+
+static int jkGuiDisplay_BloomClicked(
+    jkGuiElement *element,
+    jkGuiMenu *menu,
+    int32_t mouseX,
+    int32_t mouseY,
+    BOOL redraw)
+{
+    // Required bloom cannot be disabled from the menu.
+    if (jkGuiDisplay_bBloomRequired)
+        return 0;
+
+    return jkGuiRend_DrawClickableAndUpdatebool(
+        element, menu, mouseX, mouseY, redraw);
+}
+#endif
+
 enum jkGuiDecisionButton_t
 {
     GUI_GENERAL = 100,
@@ -474,6 +493,16 @@ static int jkGuiDisplay_ShowVisualsTab(void)
     jkGuiDisplay_aElementsVisuals[VIS_ELEM_ORIG_ASPECT].selectedTextEntry = jkPlayer_enableOrigAspect;
     jkGuiDisplay_aElementsVisuals[VIS_ELEM_TEX_FILTER].selectedTextEntry = jkPlayer_enableTextureFilter;
     jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].selectedTextEntry = jkPlayer_enableBloom;
+
+#ifdef TARGET_CAN_JKGM
+    jkGuiDisplay_bBloomRequired = std3D_IsBloomRequired();
+
+    jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].clickHandlerFunc =
+        jkGuiDisplay_BloomClicked;
+
+    if (jkGuiDisplay_bBloomRequired)
+        jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].selectedTextEntry = 1;
+#endif
     jkGuiDisplay_aElementsVisuals[VIS_ELEM_SSAO].selectedTextEntry = jkPlayer_enableSSAO;
 
     ftmp = jkPlayer_ssaaMultiple;
@@ -488,7 +517,11 @@ static int jkGuiDisplay_ShowVisualsTab(void)
         jkPlayer_fovIsVertical = jkGuiDisplay_aElementsVisuals[VIS_ELEM_FOV_VERT].selectedTextEntry;
         jkPlayer_enableOrigAspect = jkGuiDisplay_aElementsVisuals[VIS_ELEM_ORIG_ASPECT].selectedTextEntry;
         jkPlayer_enableTextureFilter = jkGuiDisplay_aElementsVisuals[VIS_ELEM_TEX_FILTER].selectedTextEntry;
-        jkPlayer_enableBloom = jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].selectedTextEntry;
+#ifdef TARGET_CAN_JKGM
+        // Do not save required bloom as the manual preference.
+        if (!jkGuiDisplay_bBloomRequired)
+#endif
+            jkPlayer_enableBloom = jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].selectedTextEntry;
         jkPlayer_enableSSAO = jkGuiDisplay_aElementsVisuals[VIS_ELEM_SSAO].selectedTextEntry;
 
         char tmp[256];
@@ -531,6 +564,11 @@ int jkGuiDisplay_ShowAdvanced()
     if (v0 != -1)
     {
         jkPlayer_bEnableJkgm = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_JKGM].selectedTextEntry;
+
+#ifdef TARGET_CAN_JKGM
+        if (!jkPlayer_bEnableJkgm)
+            std3D_ResetAutoBloomNotification();
+#endif
         jkPlayer_bEnableTexturePrecache = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_PRECACHE].selectedTextEntry;
 #ifdef SITHRENDER_ARCH_LIGHT_SAMPLING
         jkPlayer_bEnableArchLighting = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_ARCH_LIGHT].selectedTextEntry;

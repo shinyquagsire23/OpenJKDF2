@@ -1,4 +1,4 @@
-MSGS 146          # <--- DON'T FORGET TO UPDATE THIS COUNT
+MSGS 148          # <--- DON'T FORGET TO UPDATE THIS COUNT
 
 #  "<key>"     <unused number>   "<string>"
 
@@ -40,6 +40,8 @@ MSGS 146          # <--- DON'T FORGET TO UPDATE THIS COUNT
    "GUIEXT_FPS_LIMIT_HINT"                0 "Set FPS limit"
    "GUIEXT_EN_VSYNC"                      0 "Enable VSync"
    "GUIEXT_EN_BLOOM"                      0 "Enable Bloom"
+   "GUIEXT_BLOOM_AUTO_TITLE"              0 "Bloom Enabled"
+   "GUIEXT_BLOOM_AUTO_MSG"                0 "Bloom has been automatically enabled because JKGFXMod emissive textures were detected."
    "GUIEXT_EN_SSAO"                       0 "Enable SSAO"
    "GUIEXT_SSAA_MULT"                     0 "SSAA Multiplier:"
    "GUIEXT_GAMMA_VAL"                     0 "Gamma Value:"

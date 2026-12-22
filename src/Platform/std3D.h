@@ -88,6 +88,12 @@ void std3D_Shutdown();
 // or plug a controller into port 4). See src/Platform/Dreamcast/std3D.c.
 void std3D_BorderTrace(uint8_t r, uint8_t g, uint8_t b);
 #endif
+#ifdef TARGET_CAN_JKGM
+int std3D_IsBloomRequired(void);
+void std3D_ResetAutoBloomNotification(void);
+int std3D_TakeAutoBloomNotification(void);
+#endif
+
 int std3D_StartScene();
 int std3D_EndScene();
 void std3D_ResetRenderList();

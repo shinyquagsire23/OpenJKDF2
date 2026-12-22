@@ -227,21 +227,52 @@ size_t std3D_loadedEmissiveTexturesAmt = 0;
 
 static int std3D_bSceneBloom = 0;
 
+#ifdef TARGET_CAN_JKGM
+static int std3D_bAutoBloomNotified = 0;
+
+int std3D_IsBloomRequired(void)
+{
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (Window_bRenderProbe)
+        return 0;
+#endif
+
+    return jkPlayer_bEnableJkgm &&
+           std3D_loadedEmissiveTexturesAmt > 0;
+}
+
+void std3D_ResetAutoBloomNotification(void)
+{
+    std3D_bAutoBloomNotified = 0;
+}
+
+int std3D_TakeAutoBloomNotification(void)
+{
+    if (!jkPlayer_bEnableJkgm)
+    {
+        std3D_ResetAutoBloomNotification();
+        return 0;
+    }
+
+    if (Main_bHeadless ||
+        jkPlayer_enableBloom ||
+        !std3D_IsBloomRequired() ||
+        std3D_bAutoBloomNotified)
+        return 0;
+
+    std3D_bAutoBloomNotified = 1;
+    return 1;
+}
+#endif
+
 // Keep automatic bloom separate from the saved player preference.
 static int std3D_ShouldEnableBloom(void)
 {
     if (jkPlayer_enableBloom)
         return 1;
 
-#ifdef OPENJKDF2_ENABLE_CAPTURE
-    // Respect explicit bloom settings during rendering probes.
-    if (Window_bRenderProbe)
-        return 0;
-#endif
-
 #ifdef TARGET_CAN_JKGM
-    return jkPlayer_bEnableJkgm &&
-           std3D_loadedEmissiveTexturesAmt > 0;
+    return std3D_IsBloomRequired();
 #else
     return 0;
 #endif

@@ -13,6 +13,15 @@
 #include "Gameplay/sithTime.h"
 #include "Main/jkSmack.h"
 #include "Main/jkGame.h"
+
+#ifdef TARGET_CAN_JKGM
+#include "Platform/std3D.h"
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+#include "Main/stdCapture.h"
+#endif
+
+static int jkMain_bAutoBloomDialogPending = 0;
+#endif
 #include "Main/jkCredits.h"
 #include "Main/jkCutscene.h"
 #include "Main/jkHudInv.h"
@@ -343,6 +352,27 @@ void jkMain_EscapeMenuShow(int a1, int a2)
     stdBitmap_EnsureData(jkGui_stdBitmaps[JKGUI_BM_BK_ESC]);
     
     jkGui_SetModeMenu(jkGui_stdBitmaps[JKGUI_BM_BK_ESC]->palette);
+
+#ifdef TARGET_CAN_JKGM
+    if (jkMain_bAutoBloomDialogPending)
+    {
+        jkMain_bAutoBloomDialogPending = 0;
+        jkMain_bInModalGui = 1;
+
+        jkGuiDialog_ErrorDialog(
+            jkStrings_GetUniStringWithFallback("GUIEXT_BLOOM_AUTO_TITLE"),
+            jkStrings_GetUniStringWithFallback("GUIEXT_BLOOM_AUTO_MSG"));
+
+        jkMain_bInModalGui = 0;
+
+        if (!jkSmack_stopTick)
+            jkMain_MissionReload();
+
+        jkGuiRend_UpdateSurface();
+        return;
+    }
+#endif
+
     jkGuiEsc_Show();
 }
 
@@ -723,6 +753,25 @@ void jkMain_GameplayTick(int a2)
     if (!jkMain_bLevelActive) {
         return;
     }
+
+#ifdef TARGET_CAN_JKGM
+    // Use the normal menu transition for the bloom notification.
+    if (a2 == JK_GAMEMODE_GAMEPLAY &&
+        !sithNet_isMulti &&
+        !jkGuiRend_menuNestDepth &&
+        !jkSmack_stopTick &&
+        g_app_suspended
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+        && !Window_bRenderProbe &&
+        !stdCapture_IsActive()
+#endif
+        && std3D_TakeAutoBloomNotification())
+    {
+        jkMain_bAutoBloomDialogPending = 1;
+        jkMain_do_guistate6();
+        return;
+    }
+#endif
 
 #ifdef DC_AUTOEXIT_MS
     // Added: quit to menu after N ms of gameplay (headless soak/teardown tests;
