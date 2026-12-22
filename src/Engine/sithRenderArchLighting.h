@@ -100,6 +100,10 @@ static int sithRender_DrawLevelGeometryThing(SithThing* thing)
         }
     }
     int rgb = rdGetVertexColorMode() == 1;
+    /* Added: a JK level that ships its own ARCHLIGHTING section is drawn in its color, not
+     * only in its mono fallback. MotS levels keep following their render flags. */
+    int forcedRgb = !rgb && arch && !Main_bMotsCompat && rdroid_curAcceleration > 0;
+    if (forcedRgb) rgb = 1;
     if (!meshCount || (!arch && !rgb)) return sithRender_RenderThing(thing);
     SithRenderMeshLightBinding local[32];
     SithRenderMeshLightBinding* saved = local;
@@ -124,7 +128,9 @@ static int sithRender_DrawLevelGeometryThing(SithThing* thing)
             }
         }
     }
+    if (forcedRgb) rdSetVertexColorMode(1);
     int result = sithRender_RenderThing(thing);
+    if (forcedRgb) rdSetVertexColorMode(0);
     for (size_t j = 0; j < meshCount; ++j) {
         rdMesh* mesh = saved[j].mesh;
         mesh->vertices_i = saved[j].mono;
