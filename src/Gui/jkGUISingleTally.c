@@ -48,11 +48,11 @@ int jkGuiSingleTally_Show()
     jkGuiSingleTally_buttons[1].wstr = jkStrings_GetUniStringWithFallback(std_g_genBuffer);
     if ( (int)sithPlayer_GetInvItemAmount(SITHBIN_MAXSECRETS) <= 0 )
     {
-        jk_snwprintf(v14, 0x20u, u"%ls %ls", jkStrings_GetUniStringWithFallback("GUI_SECRETS_FOUND"), jkStrings_GetUniStringWithFallback("GUI_NO_SECRETS"));
+        jkStrings_Format(v14, 0x20u, "FMT_SECRETS_NONE", u"%ls %ls", "label:s,none:s", jkStrings_GetUniStringWithFallback("GUI_SECRETS_FOUND"), jkStrings_GetUniStringWithFallback("GUI_NO_SECRETS"));
     }
     else
     {
-        jk_snwprintf(v14, 0x20u, u"%ls %d/%d", jkStrings_GetUniStringWithFallback("GUI_SECRETS_FOUND"), (int)sithPlayer_GetInvItemAmount(SITHBIN_SECRETS), (int)sithPlayer_GetInvItemAmount(SITHBIN_MAXSECRETS));
+        jkStrings_Format(v14, 0x20u, "FMT_SECRETS_COUNT", u"%ls %d/%d", "label:s,found:d,total:d", jkStrings_GetUniStringWithFallback("GUI_SECRETS_FOUND"), (int)sithPlayer_GetInvItemAmount(SITHBIN_SECRETS), (int)sithPlayer_GetInvItemAmount(SITHBIN_MAXSECRETS));
     }
     jkGuiSingleTally_buttons[2].wstr = v14;
     jkGuiSingleTally_buttons[3].wstr = jkStrings_GetUniStringWithFallback("GUI_STARS_EARNED");

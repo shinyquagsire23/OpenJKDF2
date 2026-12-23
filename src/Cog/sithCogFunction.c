@@ -1,4 +1,5 @@
 #include "sithCogFunction.h"
+#include "Main/jkStrings.h"
 
 #include "types.h"
 #include "Cog/sithCog.h"
@@ -117,8 +118,22 @@ void sithCogFunction_Print(sithCog *pCog)
     char *str;
 
     str = sithCogExec_PopString(pCog);
-    if (str)
+    if (str) {
+#ifdef QOL_IMPROVEMENTS
+        /* An exact literal is opt-in: never alter COG identifiers, script
+         * operands or player input. COGTEXT_ keys may include spaces. */
+        char key[128];
+        if (strlen(str) < sizeof(key) - sizeof("COGTEXT_")) {
+            stdString_snprintf(key, sizeof(key), "COGTEXT_%s", str);
+            char16_t *translated = jkStrings_GetOverride(key);
+            if (translated && DebugGui_fnPrintUniStr) {
+                sithConsole_PrintWString(translated);
+                return;
+            }
+        }
+#endif
         sithConsole_PrintString(str);
+    }
 }
 
 void sithCogFunction_PrintInt(sithCog *pCog)

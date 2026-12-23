@@ -412,7 +412,7 @@ int jkGuiNetHost_Show(jkMultiEntry3 *pMultiEntry)
     }
     if ( !jkGuiNetHost_gameName[0] )
     {
-        jk_snwprintf(jkGuiNetHost_gameName, 0x20u, jkStrings_GetUniStringWithFallback("GUI_DEFAULT_GAME_NAME"), jkPlayer_playerShortName);
+        jkStrings_Format(jkGuiNetHost_gameName, 0x20u, "FMT_GUI_DEFAULT_GAME_NAME", jkStrings_GetUniStringWithFallback("GUI_DEFAULT_GAME_NAME"), "player:s", jkPlayer_playerShortName);
     }
     jkGuiNetHost_pElements[NETHOST_GAMENAME_TEXTBOX].wstr = jkGuiNetHost_gameName;
     jkGuiNetHost_pElements[NETHOST_GAMENAME_TEXTBOX].selectedTextEntry = 16;
@@ -436,7 +436,7 @@ int jkGuiNetHost_Show(jkMultiEntry3 *pMultiEntry)
     jkGuiNetHost_pElements[NETHOST_TIMELIMIT_TEXTBOX].wstr = v26;
     jkGuiNetHost_pElements[NETHOST_TIMELIMIT_TEXTBOX].selectedTextEntry = 4;
     __snprintf(v29, 32, "RANK_%d_L", jkGuiNetHost_maxRank); // sprintf -> snprintf
-    jk_snwprintf(jkGuiNetHost_wstrStarsText, 0x80u, jkStrings_GetUniStringWithFallback("GUI_RANK"), jkGuiNetHost_maxRank, jkStrings_GetUniStringWithFallback(v29));
+    jkStrings_Format(jkGuiNetHost_wstrStarsText, sizeof(jkGuiNetHost_wstrStarsText)/sizeof(jkGuiNetHost_wstrStarsText[0]), "FMT_GUI_RANK", jkStrings_GetUniStringWithFallback("GUI_RANK"), "rank:d,name:s", jkGuiNetHost_maxRank, jkStrings_GetUniStringWithFallback(v29));
     memset(v30, 0, sizeof(v30));
     jkGuiNetHost_pElements[NETHOST_STARS_TEXT].wstr = jkGuiNetHost_wstrStarsText;
     jkGuiNetHost_pElements[NETHOST_PASSWORD_TEXTBOX].wstr = v30;
@@ -722,7 +722,7 @@ int jkGuiNetHost_sub_411AE0(jkGuiElement *pElement, jkGuiMenu *pMenu, int32_t mo
             v11 = jkStrings_GetUniStringWithFallback(v12);
             v9 = jkGuiNetHost_maxRank;
             v7 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-            jk_snwprintf(jkGuiNetHost_wstrStarsText, 0x80u, v7, v9, v11);
+            jkStrings_Format(jkGuiNetHost_wstrStarsText, sizeof(jkGuiNetHost_wstrStarsText)/sizeof(jkGuiNetHost_wstrStarsText[0]), "FMT_GUI_RANK", v7, "rank:d,name:s", v9, v11);
             jkGuiNetHost_pElements[NETHOST_STARS_TEXT].wstr = jkGuiNetHost_wstrStarsText;
             jkGuiRend_UpdateAndDrawClickable(&jkGuiNetHost_pElements[NETHOST_STARS_TEXT], pMenu, 1);
         }
@@ -730,7 +730,7 @@ int jkGuiNetHost_sub_411AE0(jkGuiElement *pElement, jkGuiMenu *pMenu, int32_t mo
     else if ( pElement->hoverId == 2 && (unsigned int)jkGuiNetHost_maxRank < 8 )
     {
         stdString_snprintf(v12, 32, "RANK_%d_L", ++jkGuiNetHost_maxRank);
-        jk_snwprintf(jkGuiNetHost_wstrStarsText, 0x80u, jkStrings_GetUniStringWithFallback("GUI_RANK"), jkGuiNetHost_maxRank, jkStrings_GetUniStringWithFallback(v12));
+        jkStrings_Format(jkGuiNetHost_wstrStarsText, sizeof(jkGuiNetHost_wstrStarsText)/sizeof(jkGuiNetHost_wstrStarsText[0]), "FMT_GUI_RANK", jkStrings_GetUniStringWithFallback("GUI_RANK"), "rank:d,name:s", jkGuiNetHost_maxRank, jkStrings_GetUniStringWithFallback(v12));
         jkGuiNetHost_pElements[NETHOST_STARS_TEXT].wstr = jkGuiNetHost_wstrStarsText;
         jkGuiRend_UpdateAndDrawClickable(&jkGuiNetHost_pElements[NETHOST_STARS_TEXT], pMenu, 1);
         return 0;

@@ -49,7 +49,7 @@ static jkGuiElement jkGuiMain_cutscenesElements[5] = {
 
 static jkGuiMenu jkGuiMain_cutscenesMenu = {jkGuiMain_cutscenesElements, -1, 0xFFFF, 0xFFFF, 0xF, 0, 0, jkGui_stdBitmaps, jkGui_stdFonts, 0, 0, "thermloop01.wav", "thrmlpu2.wav", 0, 0, 0, 0, 0, 0};
 
-static jkGuiElement jkGuiMain_elements[11] = {
+static jkGuiElement jkGuiMain_elements[12] = {
 #ifndef TARGET_NO_MULTIPLAYER_MENUS
     {ELEMENT_TEXTBUTTON, 10, 5, "GUI_SINGLEPLAYER", 3, {0, 160, 640, 60}, 1, 0, 0, 0, 0, 0, {0}, 0},
     {ELEMENT_TEXTBUTTON, 11, 5, "GUI_MULTIPLAYER", 3, {0, 220, 640, 60}, 1, 0, 0, 0, 0, 0, {0}, 0},
@@ -63,9 +63,10 @@ static jkGuiElement jkGuiMain_elements[11] = {
     {ELEMENT_TEXTBUTTON, 13, 2, "GUI_SETUP", 3, {470, 380, 150, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
 #ifdef QOL_IMPROVEMENTS
     {ELEMENT_TEXTBUTTON, 16, 2, "GUI_CREDITS", 3, {130, 430, 150, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
-    {ELEMENT_TEXTBUTTON, 17, 2, u"Expansions & Mods", 3, {370, 430, 150, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_TEXTBUTTON, 17, 2, "GUIEXT_LOCALE_MODS", 3, {370, 430, 150, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
     {ELEMENT_TEXT,  0,  0,  NULL,  3, {560, 440, 70, 15},  1,  0,  0,  0,  0,  0, {0},  0},
     {ELEMENT_TEXT,  0,  0,  NULL,  3, {560, 455, 70, 15},  1,  0,  0,  0,  0,  0, {0},  0},
+    {ELEMENT_TEXTBUTTON, 18, 5, "GUIEXT_LOCALE", 3, {0, 245, 640, 50}, 1, 0, 0, 0, 0, 0, {0}, 0},
 #else
     {ELEMENT_TEXTBUTTON, 16, 2, "GUI_CREDITS", 3, {250, 420, 150, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
 #endif
@@ -73,6 +74,65 @@ static jkGuiElement jkGuiMain_elements[11] = {
 };
 
 static jkGuiMenu jkGuiMain_menu = {jkGuiMain_elements, -1, 0xFFFF, 0xFFFF, 0xF, 0, 0, jkGui_stdBitmaps, jkGui_stdFonts, 0, 0, "thermloop01.wav", "thrmlpu2.wav", 0, 0, 0, 0, 0, 0};
+
+#ifdef QOL_IMPROVEMENTS
+#define JKGUI_LOCALE_MAX 64
+static int32_t jkGuiMain_localeArrows[2] = {0xd, 0xe};
+static jkGuiElement jkGuiMain_localeElements[] = {
+    {ELEMENT_TEXT, 0, 5, "GUIEXT_SELECT_LOCALE", 3, {0, 30, 640, 60}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_LISTBOX, 0, 2, NULL, 0, {120, 115, 400, 240}, 1, 0, 0, 0, 0, jkGuiMain_localeArrows, {0}, 0},
+    {ELEMENT_TEXTBUTTON, 1, 2, "GUI_OK", 3, {340, 410, 180, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_TEXTBUTTON, -1, 2, "GUI_CANCEL", 3, {120, 410, 180, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_END, 0, 0, 0, 0, {0}, 0, 0, 0, 0, 0, 0, {0}, 0}
+};
+static jkGuiMenu jkGuiMain_localeMenu = {jkGuiMain_localeElements, -1, 0xFFFF, 0xFFFF, 0xF, 0, 0, jkGui_stdBitmaps, jkGui_stdFonts, 0, 0, "thermloop01.wav", "thrmlpu2.wav", 0, 0, 0, 0, 0, 0};
+static jkStringsLocaleEntry jkGuiMain_localeEntries[JKGUI_LOCALE_MAX];
+static jkGuiStringEntry jkGuiMain_localeList[JKGUI_LOCALE_MAX + 1];
+
+static void jkGuiMain_ShowLocale(void)
+{
+
+
+    int count = jkStrings_LocaleList(jkGuiMain_localeEntries, JKGUI_LOCALE_MAX);
+    if (count < 1) return;
+    for (int i = 0; i < count; ++i) {
+        jkGuiMain_localeList[i].str = jkGuiMain_localeEntries[i].label;
+        jkGuiMain_localeList[i].id = i;
+    }
+    jkGuiMain_localeList[count].str = NULL;
+    jkGuiMain_localeList[count].id = 0;
+
+    /* Init each visit so cached geometry/list scroll cannot carry over. */
+    jkGuiMain_localeElements[1].rect.height = 240;
+    jkGui_InitMenu(&jkGuiMain_localeMenu, jkGui_stdBitmaps[JKGUI_BM_BK_SETUP]);
+    jkGuiMain_localeElements[1].unistr = jkGuiMain_localeList;
+    jkGuiMain_localeElements[1].selectedTextEntry = 0;
+    jkGuiMain_localeElements[1].texInfo.textScrollY = 0;
+    for (int i = 0; i < count; ++i) {
+        if (!__strcmpi(jkGuiMain_localeEntries[i].id, jkStrings_LocaleCurrent())) {
+            jkGuiMain_localeElements[1].selectedTextEntry = i;
+            break;
+        }
+    }
+    jkGuiRend_MenuSetReturnKeyShortcutElement(&jkGuiMain_localeMenu, &jkGuiMain_localeElements[2]);
+    jkGuiRend_MenuSetEscapeKeyShortcutElement(&jkGuiMain_localeMenu, &jkGuiMain_localeElements[3]);
+    int result = jkGuiRend_DisplayAndReturnClicked(&jkGuiMain_localeMenu);
+    int selected = jkGuiMain_localeElements[1].selectedTextEntry;
+    if (g_should_exit || result != 1 || selected < 0 || selected >= count) return;
+    const char *id = jkGuiMain_localeEntries[selected].id;
+    if (!__strcmpi(id, jkStrings_LocaleCurrent()) &&
+        !__strcmpi(id, jkStrings_LocalePreference())) return;
+
+    if (!jkStrings_LocaleSave(id)) {
+        jkGuiDialog_ErrorDialog(jkStrings_GetUniStringWithFallback("GUIEXT_LOCALE"),
+            jkStrings_GetUniStringWithFallback("GUIEXT_LOCALE_FAILED"));
+        return;
+    }
+    /* The selector has closed and the main-menu loop will redraw. Refresh
+       every initialized menu without restarting the window or engine. */
+    jkGui_RefreshLocale();
+}
+#endif
 
 // MOTS altered
 void jkGuiMain_Show()
@@ -117,12 +177,32 @@ void jkGuiMain_Show()
 #endif
     }
 
+#ifdef QOL_IMPROVEMENTS
+    /* Keep all four rows separate and preserve the original Quit index. */
+    int offset = Main_bMotsCompat ? 20 : 0;
+#ifndef TARGET_NO_MULTIPLAYER_MENUS
+    jkGuiMain_elements[0].rect.y = 145 + offset;
+    jkGuiMain_elements[1].rect.y = 195 + offset;
+    jkGuiMain_elements[10].rect.y = 245 + offset;
+    jkGuiMain_elements[2].rect.y = 295 + offset;
+#else
+    jkGuiMain_elements[0].rect.y = 195 + offset;
+    jkGuiMain_elements[10].rect.y = 245 + offset;
+    jkGuiMain_elements[2].rect.y = 295 + offset;
+#endif
+    jkGuiMain_elements[0].rect.height = 50;
+    jkGuiMain_elements[1].rect.height = 50;
+    jkGuiMain_elements[2].rect.height = 50;
+#endif
+
 #ifdef JKGUI_SMOL_SCREEN
     for (int i = 0; i < 11; i++) {
         jkGuiMain_elements[i].rect.y -= 60;
     }
     
+#ifndef QOL_IMPROVEMENTS
     jkGuiMain_elements[0].rect.y += 70; // Singleplayer
+#endif
     jkGuiMain_elements[7].rect.height += 15; // Expansions & Mods
     jkGuiMain_elements[8].rect.height += 10; // Version
     jkGuiMain_elements[9].rect.height += 10; // git hash
@@ -133,8 +213,10 @@ void jkGuiMain_Show()
 #endif
 
     // Added: OpenJKDF2 version
+#ifdef QOL_IMPROVEMENTS
     jkGuiMain_elements[8].wstr = openjkdf2_waReleaseVersion;
     jkGuiMain_elements[9].wstr = openjkdf2_waReleaseCommitShort;
+#endif
 
     // Added
     stdBitmap_EnsureData(jkGui_stdBitmaps[JKGUI_BM_BK_MAIN]);
@@ -205,6 +287,10 @@ LABEL_12:
 #ifdef QOL_IMPROVEMENTS
                 case 17:
                     jkGuiMods_Show();
+                    v1 = -1;
+                    break;
+                case 18:
+                    jkGuiMain_ShowLocale();
                     v1 = -1;
                     break;
 #endif

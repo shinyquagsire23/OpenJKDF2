@@ -240,7 +240,10 @@ LABEL_50:
             else
             {
                 v27 = jkStrings_GetUniStringWithFallback("ERR_INVALID_EPISODE %s");
-                jk_snwprintf(v16->unistr, 0x40u, v27, v16);
+                char16_t episodeName[32];
+                stdString_CharToWchar(episodeName, v16->name, 31);
+                episodeName[31] = 0;
+                jkStrings_Format(v16->unistr, sizeof(v16->unistr)/sizeof(v16->unistr[0]), "FMT_ERR_INVALID_EPISODE", v27, "episode:s", episodeName);
             }
             result = v28 + 1;
             ++v16;

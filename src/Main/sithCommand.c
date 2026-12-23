@@ -1,4 +1,5 @@
 #include "sithCommand.h"
+#include "Main/jkStrings.h"
 
 #include "stdPlatform.h" // Added: *_ALLOC/*_FREE macros
 
@@ -158,7 +159,7 @@ LABEL_13:
                 v5 = sithStrTable_GetUniStringWithFallback("OFF");
             v8 = v5;
             v6 = sithStrTable_GetUniStringWithFallback("%s_IS_%s");
-            jk_snwprintf(a1, 0x80u, v6, v9, v8);
+            jkStrings_Format(a1, 0x80u, "FMT_SETTING_STATE", v6, "setting:s,state:s", v9, v8);
             sithConsole_PrintWString(a1);
             result = 1;
             break;

@@ -394,6 +394,9 @@ int Main_Startup(const char *cmdline)
     Main_bDevMode = 0;
     jkGuiSound_musicVolume = 1.0;
     stdPlatform_Printf("%s\n", Main_path);
+#ifdef QOL_IMPROVEMENTS
+    jkStrings_LocaleSetCommandLine(NULL);
+#endif
     Main_ParseCmdLine((char *)cmdline);
 #ifdef TARGET_TWL
     Main_bNoHUD = 1;
@@ -704,6 +707,12 @@ void Main_ParseCmdLine(char *cmdline)
             char* pArgNext = _strtok(0, " \t");
             stdString_SafeStrCopy(Main_path, pArgNext, 0x80);
         }
+#ifdef QOL_IMPROVEMENTS
+        else if (!__strcmpi(pArgTok, "-locale") || !__strcmpi(pArgTok, "/locale"))
+        {
+            jkStrings_LocaleSetCommandLine(_strtok(0, " \t"));
+        }
+#endif
         else if ( !__strcmpi(pArgTok, "-fail") || !__strcmpi(pArgTok, "/fail") ) // MOTS added
         {
             //Main_failLogFp = fopen("fail.log", "w");

@@ -771,7 +771,7 @@ void jkGuiForce_UpdateViewForRankMots(void)
         }
 
         if (jediRank_ != 0) {
-            jk_snwprintf(pwVar5,100,jkStrings_GetUniStringWithFallback("GUI_CHOOSE_N"),jediRank_);
+            jkStrings_Format(pwVar5, 100, "FMT_GUI_CHOOSE_N", jkStrings_GetUniStringWithFallback("GUI_CHOOSE_N"), "count:d", jediRank_);
         }
         pwVar5 = pwVar5 + 100;
     }

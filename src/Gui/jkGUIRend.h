@@ -169,12 +169,11 @@ typedef void (*jkGuiRend_QuadEmitFn)(
 );
 
 int jkGuiRend_RecordMenuFontGlyph(tVBuffer* dest, stdBitmap* fontBitmap, int destX, int destY, const rdRect* srcRect);
+int jkGuiRend_RecordMenuFontGlyphScaled(tVBuffer* dest, stdBitmap* fontBitmap, const rdRect* dstRect, const rdRect* srcRect);
 void jkGuiRend_InvalidatePngFontGlyphs(const rdRect* rect);
 void jkGuiRend_ClearPngFontGlyphs(void);
 void jkGuiRend_InvalidateFontAtlas(const stdBitmap* fontBitmap);
 void jkGuiRend_NotifyPngUploadFailed(stdBitmap* pBmp);
-int jkGuiRend_HasVisiblePngMenuBg(void);
-int jkGuiRend_HasVisiblePngFontGlyphs(void);
 int jkGuiRend_EmitMenuBackground(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData);
 void jkGuiRend_EmitPngFontGlyphs(int presentW, int presentH, jkGuiRend_QuadEmitFn emitQuad, void* userData);
 #endif
