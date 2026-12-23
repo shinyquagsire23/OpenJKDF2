@@ -72,6 +72,9 @@ MATH_FUNC FAST_FUNC void rdMatrix_BuildCamera34(rdMatrix34 *out, const rdVector3
 MATH_FUNC FAST_FUNC void rdMatrix_InvertOrtho34(rdMatrix34 *dest, const rdMatrix34 *src);
 MATH_FUNC void rdMatrix_Build44(rdMatrix44 *out, const rdVector3 *rot, const rdVector3 *pos);
 MATH_FUNC void rdMatrix_BuildRotate34(rdMatrix34 *mat, const rdVector3 *pyr);
+#if defined(QOL_IMPROVEMENTS) && !defined(EXPERIMENTAL_FIXED_POINT)
+void rdMatrix_BuildPlayerYaw34(rdMatrix34 *mat, flex_t yawDegrees);
+#endif
 MATH_FUNC void rdMatrix_BuildInverseRotate34(rdMatrix34 *out, const rdVector3 *rot);
 MATH_FUNC void rdMatrix_BuildRotate44(rdMatrix44 *out, const rdVector3 *rot);
 MATH_FUNC void rdMatrix_BuildTranslate34(rdMatrix34 *mat, const rdVector3 *vec);

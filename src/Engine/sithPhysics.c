@@ -424,6 +424,20 @@ flex_t sithPhysics_GetThingHeight(SithThing *pThing)
     return result;
 }
 
+static void sithPhysics_BuildStepRotation(rdMatrix34 *mat, const SithThing *pThing, const rdVector3 *delta)
+{
+#if defined(QOL_IMPROVEMENTS) && !defined(EXPERIMENTAL_FIXED_POINT)
+    if (pThing->type == SITH_THING_PLAYER && delta->x == 0.0 && delta->z == 0.0)
+    {
+        rdMatrix_BuildPlayerYaw34(mat, delta->y);
+        return;
+    }
+#else
+    (void)pThing;
+#endif
+    rdMatrix_BuildRotate34(mat, delta);
+}
+
 // MOTS altered
 void sithPhysics_UpdateThingPhysics(SithThing *pThing, flex_t secDeltaTime)
 {
@@ -508,7 +522,7 @@ void sithPhysics_UpdateThingPhysics(SithThing *pThing, flex_t secDeltaTime)
 
     if (!rdVector_IsZero3(&a3))
     {
-        rdMatrix_BuildRotate34(&a, &a3);
+        sithPhysics_BuildStepRotation(&a, pThing, &a3);
         sithCollision_RotateThing(pThing, &a);
 
         if (pThing->physicsParams.flags & SITH_PF_FLY)
@@ -637,7 +651,7 @@ void sithPhysics_UpdatePlayerPhysics(SithThing *pThing, flex_t msDeltaTime)
 
     if (!rdVector_IsZero3(&a3))
     {
-        rdMatrix_BuildRotate34(&a, &a3);
+        sithPhysics_BuildStepRotation(&a, pThing, &a3);
         sithCollision_RotateThing(pThing, &a);
 
         if (pThing->physicsParams.flags & SITH_PF_FLY)
@@ -729,7 +743,7 @@ void sithPhysics_UpdateUnderwaterThingPhysics(SithThing *pThing, flex_t secDelta
 
     if (!rdVector_IsZero3(&a3))
     {
-        rdMatrix_BuildRotate34(&tmpMat, &a3);
+        sithPhysics_BuildStepRotation(&tmpMat, pThing, &a3);
         sithCollision_RotateThing(pThing, &tmpMat);
         if ( (((jkPlayer_currentTickIdx & 0xFF) + (pThing->idx & 0xFF)) & 7) == 0 )
             rdMatrix_Normalize34(&pThing->orient);
@@ -913,7 +927,7 @@ void sithPhysics_UpdateAttachedThingPhysics(SithThing *pThing, flex_t secDeltaTi
     }
 #endif
 
-        rdMatrix_BuildRotate34(&a, &a3);
+        sithPhysics_BuildStepRotation(&a, pThing, &a3);
         sithCollision_RotateThing(pThing, &a);
         if ( possibly_undef_2 >= 1.0 )
         {
@@ -1005,7 +1019,7 @@ void sithPhysics_UpdateAttachedThingPhysics(SithThing *pThing, flex_t secDeltaTi
             }
             if ( !rdVector_IsZero3(&a3) )
             {
-                rdMatrix_BuildRotate34(&a, &a3);
+                sithPhysics_BuildStepRotation(&a, pThing, &a3);
                 sithCollision_RotateThing(pThing, &a);
                 if ( (pThing->physicsParams.flags & SITH_PF_FLY) != 0 )
                     rdMatrix_TransformVector34Acc(&pThing->physicsParams.vel, &a);
