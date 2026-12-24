@@ -105,6 +105,7 @@ int32_t Main_bAutostartSp = 0;
 int32_t Main_bHeadless = 0;
 int32_t Main_bVerboseNetworking = 0;
 int32_t Main_bMotsCompat = 0;
+int32_t Main_bHideLocaleInMenu = 0;
 int32_t Main_bDwCompat = 0;
 int32_t Main_bDroidWorks = 0; // full DroidWorks game mode (implies Main_bDwCompat)
 int32_t Main_bDwCogVerbs = 0; // import DW COG verbs into JK/MOTS
@@ -396,6 +397,7 @@ int Main_Startup(const char *cmdline)
     stdPlatform_Printf("%s\n", Main_path);
 #ifdef QOL_IMPROVEMENTS
     jkStrings_LocaleSetCommandLine(NULL);
+    Main_bHideLocaleInMenu = 0;
 #endif
     Main_ParseCmdLine((char *)cmdline);
 #ifdef TARGET_TWL
@@ -708,6 +710,10 @@ void Main_ParseCmdLine(char *cmdline)
             stdString_SafeStrCopy(Main_path, pArgNext, 0x80);
         }
 #ifdef QOL_IMPROVEMENTS
+        else if (!__strcmpi(pArgTok, "-hideLocaleInMenu") || !__strcmpi(pArgTok, "/hideLocaleInMenu"))
+        {
+            Main_bHideLocaleInMenu = 1;
+        }
         else if (!__strcmpi(pArgTok, "-locale") || !__strcmpi(pArgTok, "/locale"))
         {
             jkStrings_LocaleSetCommandLine(_strtok(0, " \t"));

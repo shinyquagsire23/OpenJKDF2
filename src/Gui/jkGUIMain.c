@@ -193,6 +193,20 @@ void jkGuiMain_Show()
     jkGuiMain_elements[0].rect.height = 50;
     jkGuiMain_elements[1].rect.height = 50;
     jkGuiMain_elements[2].rect.height = 50;
+    jkGuiMain_elements[10].bIsVisible = !Main_bHideLocaleInMenu;
+    if (Main_bHideLocaleInMenu) {
+        int classicOffset = Main_bMotsCompat ? 25 : 0;
+#ifndef TARGET_NO_MULTIPLAYER_MENUS
+        jkGuiMain_elements[0].rect.y = 160 + classicOffset;
+        jkGuiMain_elements[1].rect.y = 220 + classicOffset;
+        jkGuiMain_elements[1].rect.height = 60;
+#else
+        jkGuiMain_elements[0].rect.y = 220 + classicOffset;
+#endif
+        jkGuiMain_elements[2].rect.y = 280 + classicOffset;
+        jkGuiMain_elements[0].rect.height = 60;
+        jkGuiMain_elements[2].rect.height = 60;
+    }
 #endif
 
 #ifdef JKGUI_SMOL_SCREEN
@@ -290,7 +304,7 @@ LABEL_12:
                     v1 = -1;
                     break;
                 case 18:
-                    jkGuiMain_ShowLocale();
+                    if (!Main_bHideLocaleInMenu) jkGuiMain_ShowLocale();
                     v1 = -1;
                     break;
 #endif
