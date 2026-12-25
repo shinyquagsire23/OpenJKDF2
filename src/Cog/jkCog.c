@@ -440,7 +440,7 @@ void jkCog_PrintUniString(sithCog *ctx)
 
     // Added: Allow openjkdf2_i8n.uni to override everything
 #ifdef QOL_IMPROVEMENTS
-    v4 = stdStrTable_GetValue(&jkStrings_tableExtOver, key);
+    v4 = jkStrings_GetOverride(key);
     if ( !v4 )
 #endif
 
@@ -656,7 +656,7 @@ void jkCog_StringConcatUnistring(sithCog *pCog)
 
 // Added: Allow openjkdf2_i8n.uni to override everything
 #ifdef QOL_IMPROVEMENTS
-    str = stdStrTable_GetValue(&jkStrings_tableExtOver, key);
+    str = jkStrings_GetOverride(key);
     if ( !str )
 #endif
 

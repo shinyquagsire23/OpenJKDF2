@@ -10,24 +10,29 @@
 #include "Platform/std3D.h"
 #include "World/jkPlayer.h"
 #include "jk.h"
+#include "stdFontUnicode.h"
 
 // Added: PNG font replacement - shared glyph rendering helper.
 static int stdFont_CopyGlyph(
     tVBuffer* dest,
-    stdBitmap* fontBitmap,
+    stdFont* font,
     unsigned int x,
     int y,
     rdRect* rect,
     int alpha
 );
 
+static void stdFont_UnicodeDrawGPU(stdFont *font, flex_t x, flex_t y,
+                                   rdRect *rect, flex_t scale, int alpha)
+{
+    rdRect mapped = *rect;
+    stdBitmap *bitmap = stdFontUnicode_Map(font, &mapped);
+    if (bitmap) std3D_DrawUIBitmap(bitmap, 0, x, y, &mapped, scale, alpha);
+}
+
 #define INT_FLOAT_SCALED(x, s) ((int)((flex_t)(x) * (flex_t)(s))) // FLEXTODO
 
 #ifdef STD3D_SUPPORTS_HD_ASSETS
-
-#define STDFONT_MISSING_PNG_CACHE_CAP 64
-static char stdFont_aMissingPngNames[STDFONT_MISSING_PNG_CACHE_CAP][32];
-static int stdFont_numMissingPngNames = 0;
 
 // Added: PNG font replacement - construct optional PNG atlas filename and attach to font->pBitmap.
 static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
@@ -54,19 +59,9 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
     if (__strcmpi(filename + len - 4, ".sft") != 0)
         return;
 
-    size_t baseLen = len - 4;
     char baseName[200];
-    memcpy(baseName, filename, baseLen);
-    baseName[baseLen] = '\0';
-
-    if (baseLen < sizeof(stdFont_aMissingPngNames[0]))
-    {
-        for (int i = 0; i < stdFont_numMissingPngNames; i++)
-        {
-            if (__strcmpi(stdFont_aMissingPngNames[i], baseName) == 0)
-                return;
-        }
-    }
+    memcpy(baseName, filename, len - 4);
+    baseName[len - 4] = '\0';
 
     stdString_snprintf(
         pngPath,
@@ -75,18 +70,7 @@ static void stdFont_RegisterPngReplacement(stdFont* font, const char* fpath)
         baseName
     );
 
-    if (!stdBitmap_AttachPngFontAtlas(font->pBitmap, pngPath))
-    {
-        if (baseLen < sizeof(stdFont_aMissingPngNames[0]) &&
-            stdFont_numMissingPngNames < STDFONT_MISSING_PNG_CACHE_CAP)
-        {
-            stdString_SafeStrCopy(
-                stdFont_aMissingPngNames[stdFont_numMissingPngNames++],
-                baseName,
-                sizeof(stdFont_aMissingPngNames[0])
-            );
-        }
-    }
+    stdBitmap_AttachPngFontAtlas(font->pBitmap, pngPath);
 }
 
 #endif // STD3D_SUPPORTS_HD_ASSETS
@@ -263,6 +247,7 @@ LABEL_21:
         stdFont_RegisterPngReplacement(result, fpath);
 #endif
 
+    if (result) stdFontUnicode_Extend(result);
     return result;
 }
 
@@ -350,7 +335,7 @@ LABEL_21:
             }
             if ( (int)(v9 + v16) < (int)(blit_x + a5) )
             {
-                stdFont_CopyGlyph(vbuf, font->pBitmap, v9, blit_y, &a5a, alpha_maybe);
+                stdFont_CopyGlyph(vbuf, font, v9, blit_y, &a5a, alpha_maybe);
                 v13 = a5a.width + font->marginY;
                 goto LABEL_26;
             }
@@ -465,7 +450,7 @@ LABEL_19:
                             v17 = v16 - a4;
                             if ( rect.height >= v17 )
                                 rect.height = v17;
-                            stdFont_CopyGlyph(a1, a2->pBitmap, v9, a4, &rect, a7);
+                            stdFont_CopyGlyph(a1, a2, v9, a4, &rect, a7);
                             v13 = rect.width + a2->marginY;
                         }
                         v9 += v13;
@@ -684,7 +669,7 @@ LABEL_51:
                                 rect.height = vbuf2->format.height;
                                 if (rect.height >= v28 )
                                     rect.height = v28;
-                                stdFont_CopyGlyph(paintSurface, font->pBitmap, v24, a3, &rect, a7);
+                                stdFont_CopyGlyph(paintSurface, font, v24, a3, &rect, a7);
                                 v24 += rect.width + font->marginY;
                             }
                             ++v23;
@@ -710,6 +695,219 @@ LABEL_51:
     else
     {
         stdFont_Draw2(paintSurface, font, a4->x, a3, a4, a6, a7);
+    }
+}
+
+// Fit-to-box rendering for translated menu labels. The original draw path
+// remains in use when its wrapping and alignment fit the control.
+static int stdFont_FitAdvance(stdFont *font, char16_t ch, int x, int *texX, int *glyphWidth)
+{
+    *texX = *glyphWidth = 0;
+    if (ch == '\t')
+    {
+        int tab = 8 * font->marginX;
+        if (tab < 16) tab = 16;
+        return tab - x % tab;
+    }
+    if (_iswspace(ch))
+        return font->marginX;
+
+    uint16_t lookup = ch;
+    stdFontCharset *charset = stdFont_FindCharset(font, &lookup);
+    if (charset)
+    {
+        stdFontEntry *glyph = &charset->pEntries[lookup - charset->charFirst];
+        *texX = glyph->glyphTexX;
+        *glyphWidth = glyph->glyphWidth;
+    }
+    return *glyphWidth + font->marginY;
+}
+
+static int stdFont_FitLineWidth(stdFont *font, const char16_t *text, int count)
+{
+    int width = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        int texX, glyphWidth;
+        width += stdFont_FitAdvance(font, text[i], width, &texX, &glyphWidth);
+    }
+    return width;
+}
+
+// Use the engine's existing word wrapping, in unscaled font coordinates.
+// Check width explicitly too: the legacy wrapper can return an entire
+// overlong word, which otherwise escapes the button horizontally.
+static int stdFont_FitMeasure(stdFont *font, const char16_t *text, rdRect *layout,
+                              int *lineCount)
+{
+    int lines = 0;
+    int height = stdFont_GetHeight(font);
+    int step = height + font->marginY;
+    const char16_t *p = text;
+    while (p)
+    {
+        int count = 0;
+        const char16_t *next = stdFont_sub_4352C0(p, font, layout->x, layout, &count);
+        if (next == p || count < 0 || stdFont_FitLineWidth(font, p, count) > layout->width)
+            return 0;
+        ++lines;
+        if ((long long)(lines - 1) * step + height > layout->height)
+            return 0;
+        p = next;
+    }
+    *lineCount = lines;
+    return 1;
+}
+
+// Nearest-neighbour downsampling of the original SFT glyph (not a different
+// font). Preserve the same transparent pixels as stdDisplay_VBufferCopy.
+// HD replacement atlases keep their own texture and use scaled quads instead.
+static void stdFont_FitBlit(tVBuffer *dest, stdFont *font, const rdRect *src,
+                            const rdRect *dst)
+{
+    rdRect mapped = *src;
+    stdBitmap *bitmap = stdFontUnicode_Map(font, &mapped);
+    if (!bitmap) return;
+    src = &mapped;
+    tVBuffer *source = bitmap->mipSurfaces[0];
+    if (src->width <= 0 || src->height <= 0 || dst->width <= 0 || dst->height <= 0 ||
+        src->x < 0 || src->y < 0 ||
+        src->x + src->width > source->format.width ||
+        src->y + src->height > source->format.height)
+        return;
+#ifdef STD3D_SUPPORTS_HD_ASSETS
+    if (dst->x >= 0 && dst->y >= 0 &&
+        dst->x + dst->width <= dest->format.width &&
+        dst->y + dst->height <= dest->format.height &&
+        jkGuiRend_RecordMenuFontGlyphScaled(dest, bitmap, dst, src))
+        return;
+#endif
+    const uint8_t *srcPixels = (const uint8_t *)stdDisplay_VBufferGetPixels(source);
+    uint8_t *dstPixels = (uint8_t *)stdDisplay_VBufferGetPixels(dest);
+    int bpp = dest->format.format.bpp;
+    if (!srcPixels || !dstPixels || source->format.format.bpp != bpp ||
+        (bpp != 8 && bpp != 16))
+    {
+        // Legacy/unmapped surfaces: use the platform blitter to retain its
+        // format conversion and transparency behaviour.
+        for (int y = 0; y < dst->height; ++y)
+            for (int x = 0; x < dst->width; ++x)
+            {
+                int dx = dst->x + x, dy = dst->y + y;
+                if (dx < 0 || dy < 0 || dx >= dest->format.width || dy >= dest->format.height)
+                    continue;
+                rdRect pixel = {
+                    src->x + ((2 * x + 1) * src->width) / (2 * dst->width),
+                    src->y + ((2 * y + 1) * src->height) / (2 * dst->height), 1, 1
+                };
+                stdDisplay_VBufferCopy(dest, source, dx, dy, &pixel, 1);
+            }
+        return;
+    }
+
+    int x0 = dst->x < 0 ? -dst->x : 0;
+    int y0 = dst->y < 0 ? -dst->y : 0;
+    int x1 = dst->width, y1 = dst->height;
+    if (dst->x + x1 > dest->format.width) x1 = dest->format.width - dst->x;
+    if (dst->y + y1 > dest->format.height) y1 = dest->format.height - dst->y;
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    for (int y = y0; y < y1; ++y)
+    {
+        int sy = src->y + ((2 * y + 1) * src->height) / (2 * dst->height);
+        const uint8_t *srow = srcPixels + (size_t)sy * source->format.rowSize;
+        uint8_t *drow = dstPixels + (size_t)(dst->y + y) * dest->format.rowSize;
+        for (int x = x0; x < x1; ++x)
+        {
+            int sx = src->x + ((2 * x + 1) * src->width) / (2 * dst->width);
+            int dx = dst->x + x;
+            if (bpp == 8)
+            {
+                uint8_t pixel = srow[sx];
+                if (pixel)
+                    stdPlatform_WriteByte16(drow + dx, pixel);
+            }
+            else
+            {
+                uint16_t pixel = ((const uint16_t *)srow)[sx];
+                if (pixel != (uint16_t)source->transparent_color)
+                    ((uint16_t *)drow)[dx] = pixel;
+            }
+        }
+    }
+#ifdef NO_JK_MMAP
+#ifdef STDVBUFFER_USAGE_ALL_ZERO
+    dest->usageFlags &= ~STDVBUFFER_USAGE_ALL_ZERO;
+#endif
+#endif
+    stdDisplay_VBufferMarkDirty(dest, dst);
+}
+
+void stdFont_Draw3Fit(tVBuffer *dest, stdFont *font, rdRect *box, int flags, const char16_t *text)
+{
+    int height = stdFont_GetHeight(font);
+    if (!dest || !box || !text || !*text || height <= 0 || box->width <= 0 || box->height <= 0)
+        return;
+
+    int lines = 0;
+    int step = height + font->marginY;
+    // Keep regular English/short translations pixel-identical when they fit.
+    if (stdFont_FitMeasure(font, text, box, &lines) &&
+        (!(flags & 2) || (long long)lines * step <= box->height + 1LL))
+    {
+        stdFont_Draw3(dest, font, box->y, box, flags, text, 1);
+        return;
+    }
+
+    // Find the largest fitting percentage; never enlarge. Evaluate wrapping
+    // in the corresponding virtual (unscaled) rectangle, not by char count.
+    int lo = 1, hi = 100, scale = 0, fittedLines = 0;
+    rdRect layout = {0, 0, 0, 0};
+    while (lo <= hi)
+    {
+        int mid = (lo + hi) / 2;
+        rdRect candidate = {0, 0, box->width * 100 / mid, box->height * 100 / mid};
+        if (stdFont_FitMeasure(font, text, &candidate, &lines))
+        {
+            scale = mid;
+            fittedLines = lines;
+            layout = candidate;
+            lo = mid + 1;
+        }
+        else
+            hi = mid - 1;
+    }
+    if (!scale)
+        return; // Pathological text cannot fit even at 1%; never overpaint.
+
+    int fullHeight = ((fittedLines - 1) * step + height) * scale / 100;
+    int top = box->y + ((flags & 2) ? (box->height - fullHeight) / 2 : 0);
+    const char16_t *p = text;
+    for (int line = 0; p && line < fittedLines; ++line)
+    {
+        int count = 0;
+        const char16_t *next = stdFont_sub_4352C0(p, font, 0, &layout, &count);
+        int width = stdFont_FitLineWidth(font, p, count) * scale / 100;
+        int left = box->x + ((flags & 1) ? (box->width - width) / 2 : 0);
+        int v = line * step;
+        int x = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            int texX, glyphWidth;
+            int advance = stdFont_FitAdvance(font, p[i], x, &texX, &glyphWidth);
+            if (glyphWidth > 0)
+            {
+                rdRect src = {texX, 0, glyphWidth, height};
+                rdRect dst = {
+                    left + x * scale / 100, top + v * scale / 100,
+                    (x + glyphWidth) * scale / 100 - x * scale / 100,
+                    (v + height) * scale / 100 - v * scale / 100
+                };
+                stdFont_FitBlit(dest, font, &src, &dst);
+            }
+            x += advance;
+        }
+        p = next;
     }
 }
 
@@ -1149,6 +1347,7 @@ void stdFont_Free(stdFont *font)
     if (!font)
         return;
 
+    stdFontUnicode_Free(font);
     if (font->pBitmap)
     {
 #ifdef STD3D_SUPPORTS_HD_ASSETS
@@ -1253,7 +1452,7 @@ LABEL_24:
             }
             if ( (int)(v9 + v17) < (int)(v8 + x_max) )
             {
-                stdFont_CopyGlyph(a1, a2->pBitmap, v9, blit_y, &a5a, alpha_maybe);
+                stdFont_CopyGlyph(a1, a2, v9, blit_y, &a5a, alpha_maybe);
                 v14 = a5a.width + a2->marginY;
                 goto LABEL_29;
             }
@@ -1420,13 +1619,17 @@ int stdFont_sub_4356B0(const char16_t *text, stdFont *font, int *pMaxWidth)
 // Added: PNG font replacement - shared glyph rendering helper.
 static int stdFont_CopyGlyph(
     tVBuffer* dest,
-    stdBitmap* fontBitmap,
+    stdFont* font,
     unsigned int x,
     int y,
     rdRect* rect,
     int alpha
 )
 {
+    rdRect mapped = *rect;
+    stdBitmap *fontBitmap = stdFontUnicode_Map(font, &mapped);
+    if (!fontBitmap) return 0;
+    rect = &mapped;
 #ifdef STD3D_SUPPORTS_HD_ASSETS
     if (fontBitmap &&
         fontBitmap->pPngRgbaData &&
@@ -1469,7 +1672,7 @@ void stdFont_sub_435190(tVBuffer *vbuf, stdFont *font, int destX, int destY, uin
     srcRect.width = glyphWidth;
     srcRect.height = fontSurf->format.height;
     // Added: PNG font replacement - use shared glyph rendering helper.
-    stdFont_CopyGlyph(vbuf, font->pBitmap, destX, destY, &srcRect, alpha);
+    stdFont_CopyGlyph(vbuf, font, destX, destY, &srcRect, alpha);
 }
 
 int stdFont_Write(const char *fpath, stdFont *font)
@@ -1487,7 +1690,7 @@ int stdFont_Write(const char *fpath, stdFont *font)
     // Count charsets
     stdFontCharset *charset = &font->charsetHead;
     int numCharsets = 0;
-    while ( charset )
+    while ( charset && !stdFontUnicode_IsExtra(font, charset) )
     {
         numCharsets++;
         charset = charset->previous;
@@ -1638,7 +1841,7 @@ LABEL_24:
                 if (a2->monospaceW && a5a.width < a2->monospaceW) {
                     shift = (a2->monospaceW - a5a.width)/2;
                 }
-                std3D_DrawUIBitmap(a2->pBitmap, 0, v9+shift, blit_y, &a5a, scale, alpha_maybe);
+                stdFont_UnicodeDrawGPU(a2, v9+shift, blit_y, &a5a, scale, alpha_maybe);
                 //stdDisplay_VBufferCopy(a1, v10, v9, blit_y, &a5a, alpha_maybe);
                 v14 = a5a.width + a2->marginY;
                 goto LABEL_29;
@@ -1931,7 +2134,7 @@ LABEL_21:
                 if (font->monospaceW && a5a.width < font->monospaceW) {
                     shift = (font->monospaceW - a5a.width)/2;
                 }
-                std3D_DrawUIBitmap(font->pBitmap, 0, v9+shift, blit_y, &a5a, scale, alpha_maybe);
+                stdFont_UnicodeDrawGPU(font, v9+shift, blit_y, &a5a, scale, alpha_maybe);
                 v13 = a5a.width + font->marginY;
                 goto LABEL_26;
             }
@@ -2171,7 +2374,7 @@ LABEL_21:
                     largest_x = next_spot;
                 }
                 
-                std3D_DrawUIBitmap(font->pBitmap, 0, v9, blit_y, &a5a, scale, alpha_maybe);
+                stdFont_UnicodeDrawGPU(font, v9, blit_y, &a5a, scale, alpha_maybe);
                 v13 = a5a.width + font->marginY;
                 goto LABEL_26;
             }

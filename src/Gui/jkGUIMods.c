@@ -63,11 +63,11 @@ enum jkGuiModsButton_t
 static int32_t jkGuiMods_listboxBitmapIndices[2] = {14, 15};
 
 static jkGuiElement jkGuiMods_aElements[9] = {
-    {ELEMENT_TEXT, 0, 5, u"Expansions & Mods", 3, {0, 30, 640, 60}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_TEXT, 0, 5, "GUIEXT_LOCALE_MODS", 3, {0, 30, 640, 60}, 1, 0, 0, 0, 0, 0, {0}, 0},
     {ELEMENT_LISTBOX, JKGUIMODS_BTN_LISTCLICK, 2, 0, 0, {80, 135, 480, 240}, 1, 0, 0, 0, 0, jkGuiMods_listboxBitmapIndices, {0}, 0},
     
-    {ELEMENT_TEXT, 0, 2, u"This menu is slightly functional.", 3, {160, 100, 320, 30}, 1, 0, 0, 0, 0, 0, {0}, 0},
-    {ELEMENT_TEXTBUTTON, JKGUIMODS_BTN_OPENRESOURCEFOLDER, 2, u"Open Resource Folder", 3, {160, 380, 320, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_TEXT, 0, 2, "GUIEXT_MODS_LIMITED", 3, {160, 100, 320, 30}, 1, 0, 0, 0, 0, 0, {0}, 0},
+    {ELEMENT_TEXTBUTTON, JKGUIMODS_BTN_OPENRESOURCEFOLDER, 2, "GUIEXT_OPEN_RESOURCE_FOLDER", 3, {160, 380, 320, 40}, 1, 0, 0, 0, 0, 0, {0}, 0},
 
     {ELEMENT_TEXT,  0,  0,  NULL,  3, {560, 440, 70, 15},  1,  0,  0,  0,  0,  0, {0},  0},
     {ELEMENT_TEXT,  0,  0,  NULL,  3, {560, 455, 70, 15},  1,  0,  0,  0,  0,  0, {0},  0},

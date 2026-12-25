@@ -1,4 +1,5 @@
 #include "sithControl.h"
+#include "Main/jkStrings.h"
 
 #include "General/sithStrTable.h"
 #include "Platform/stdControl.h"
@@ -1264,7 +1265,7 @@ debug_controls:
             jkPlayer_maxPlayers = old; // Added
 
             // Added
-            jk_snwprintf(sithControl_debugWStrTmp, 256, u"Spawn cam %u", sithControl_curDebugCam);
+            jkStrings_Format(sithControl_debugWStrTmp, 256, "FMT_SPAWN_CAMERA", u"Spawn cam %u", "camera:u", (unsigned int)sithControl_curDebugCam);
             sithConsole_PrintWString(sithControl_debugWStrTmp);
 
             break;
@@ -1290,9 +1291,9 @@ debug_controls:
                 sithControl_followingPlayer = 0;
             }
             if (sithControl_followingPlayer)
-                jk_snwprintf(sithControl_debugWStrTmp, 256, u"Following %s", jkPlayer_playerInfos[sithControl_followingPlayer].player_name);
+                jkStrings_Format(sithControl_debugWStrTmp, 256, "FMT_FOLLOWING_PLAYER", u"Following %s", "player:s", jkPlayer_playerInfos[sithControl_followingPlayer].player_name);
             else
-                jk_snwprintf(sithControl_debugWStrTmp, 256, u"Spawn cam %u", sithControl_curDebugCam);
+                jkStrings_Format(sithControl_debugWStrTmp, 256, "FMT_SPAWN_CAMERA", u"Spawn cam %u", "camera:u", (unsigned int)sithControl_curDebugCam);
             sithConsole_PrintWString(sithControl_debugWStrTmp);
             
             if (!sithControl_followingPlayer) {

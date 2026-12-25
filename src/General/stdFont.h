@@ -30,6 +30,8 @@ stdFont* stdFont_Load(char *fpath, int a2, int a3);
 MATH_FUNC unsigned int stdFont_Draw1(tVBuffer *vbuf, stdFont *font, unsigned int blit_x, int blit_y, int a5, const char16_t *a6, int alpha_maybe);
 MATH_FUNC void stdFont_Draw2(tVBuffer *a1, stdFont *a2, unsigned int a3, int a4, rdRect *a5, const char16_t *a6, int a7);
 MATH_FUNC void stdFont_Draw3(tVBuffer *paintSurface, stdFont *font, int a3, rdRect *a4, int a5, const char16_t *a6, int a7);
+// Menu-only fitting: preserve normal text, shrink only overflowing controls.
+void stdFont_Draw3Fit(tVBuffer *dest, stdFont *font, rdRect *box, int flags, const char16_t *text);
 MATH_FUNC int stdFont_Draw4(tVBuffer *a1, stdFont *font, int xPos, int yPos, int a5, int a6, int a7, const char16_t *text, int alpha_maybe);
 const char16_t* stdFont_sub_4352C0(const char16_t *a1, stdFont *a2, int a3, rdRect *a4, int *a5);
 int stdFont_sub_4357C0(stdFont *a1, const char16_t *a2, rdRect *a4);

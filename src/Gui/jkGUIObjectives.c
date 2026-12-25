@@ -110,7 +110,7 @@ int jkGuiObjectives_Show()
 
             // Added: Allow openjkdf2_i8n.uni to override everything
 #ifdef QOL_IMPROVEMENTS
-            v3 = stdStrTable_GetValue(&jkStrings_tableExtOver, key);
+            v3 = jkStrings_GetOverride(key);
             if ( !v3 )
 #endif
 
@@ -125,12 +125,12 @@ int jkGuiObjectives_Show()
     {
         v9 = jkStrings_GetUniStringWithFallback("GUI_NO_SECRETS");
         v7 = jkStrings_GetUniStringWithFallback("GUI_SECRETS_FOUND");
-        jk_snwprintf(v10, 0x20u, u"%ls %ls", v7, v9);
+        jkStrings_Format(v10, 0x20u, "FMT_SECRETS_NONE", u"%ls %ls", "label:s,none:s", v7, v9);
     }
     else
     {
         v6 = jkStrings_GetUniStringWithFallback("GUI_SECRETS_FOUND");
-        jk_snwprintf(v10, 0x20u, u"%ls %d/%d", v6, v4, (unsigned int)(__int64)v5);
+        jkStrings_Format(v10, 0x20u, "FMT_SECRETS_COUNT", u"%ls %d/%d", "label:s,found:d,total:d", v6, v4, (int)(__int64)v5);
     }
     jkGuiObjectives_elements[3].wstr = v10;
     jkGuiObjectives_elements[1].wstr = jkGui_sub_412ED0();

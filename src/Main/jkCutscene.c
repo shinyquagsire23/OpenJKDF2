@@ -657,14 +657,22 @@ int jkCutscene_smack_related_loops()
                 v2 = jkCutscene_dword_55B750;
                 if ( (jkCutscene_dword_55B750 & 0x80000000 || jkPlayer_setFullSubtitles) && (jkCutscene_dword_55B750 & 0x7FFFFFFF) != 0 )
                 {
-                    stdFont_Draw3(
-                        &Video_otherBuf,
-                        jkCutscene_subtitlefont,
-                        360,
-                        &jkCutscene_rect1,
-                        1,
-                        jkCutscene_strings.msgs[jkCutscene_dword_55B750 & 0x7FFFFFFF].uniStr,
-                        0);
+                    unsigned int subtitle = jkCutscene_dword_55B750 & 0x7FFFFFFF;
+                    if (subtitle < (unsigned int)jkCutscene_strings.numMsgs) {
+                        char16_t *subtitleText = jkCutscene_strings.msgs[subtitle].uniStr;
+#ifdef QOL_IMPROVEMENTS
+                        char16_t *localized = jkStrings_GetOverride(jkCutscene_strings.msgs[subtitle].key);
+                        if (localized) subtitleText = localized;
+#endif
+                        stdFont_Draw3(
+                            &Video_otherBuf,
+                            jkCutscene_subtitlefont,
+                            360,
+                            &jkCutscene_rect1,
+                            1,
+                            subtitleText,
+                            0);
+                    }
                     v2 = jkCutscene_dword_55B750;
                 }
                 jkCutscene_dword_55AA50 = v2;

@@ -426,12 +426,12 @@ int jkRes_LoadCD(int cdNumberNeeded)
         if ( cdNumberNeeded )
         {
             v8 = jkStrings_GetUniStringWithFallback("GUI_INSERTCD");
-            jk_snwprintf(v28, 0x40u, v8, cdNumberNeeded);
+            jkStrings_Format(v28, 0x40u, "FMT_GUI_INSERTCD", v8, "disc:d", cdNumberNeeded);
         }
         else
         {
             v7 = jkStrings_GetUniStringWithFallback("GUI_INSERTANYCD");
-            jk_snwprintf(v28, 0x40u, v7);
+            jk_snwprintf(v28, 0x40u, u"%s", v7);
         }
         v9 = jkStrings_GetUniStringWithFallback("GUI_INSERTCDTITLE");
         if ( !jkGuiDialog_OkCancelDialog(v9, v28) )

@@ -378,7 +378,7 @@ skip_free_things:
         // Added: bin-only is the intended VMU save format, not a version error --
         // don't scare the player with the "outdated save" dialog.
         if (!bIsBinOnly)
-            jkGuiDialog_ErrorDialog(jkStrings_GetUniStringWithFallback("ERROR"), u"This save is outdated and cannot be loaded fully. The level will be restarted with your existing inventory and progress.");
+            jkGuiDialog_ErrorDialog(jkStrings_GetUniStringWithFallback("ERROR"), jkStrings_GetUniStringWithFallback("GUIEXT_SAVE_OUTDATED"));
 
         goto skip_dss;
     }

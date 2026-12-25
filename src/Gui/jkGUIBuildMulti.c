@@ -408,7 +408,7 @@ int jkGuiBuildMulti_ShowEditCharacter(BOOL bIdk)
     stdString_snprintf(v24, 32, "RANK_%d_L", v1);
     v21 = jkStrings_GetUniStringWithFallback(v24);
     v2 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-    jk_snwprintf(jkGuiBuildMulti_waTmp, 0x80u, v2, v1, v21);
+    jkStrings_Format(jkGuiBuildMulti_waTmp, 0x20u, "FMT_GUI_RANK", v2, "rank:d,name:s", v1, v21);
     jkGuiBuildMulti_buttons[2].wstr = jkGuiBuildMulti_waTmp;
 
     if (jkPlayer_personality != 1) {
@@ -419,7 +419,7 @@ int jkGuiBuildMulti_ShowEditCharacter(BOOL bIdk)
     }
 
     v3 = jkStrings_GetUniStringWithFallback("GUI_S_MULTIPLAYER_CHARACTERS");
-    jk_snwprintf(&jkGuiBuildMulti_waTmp[64], 0x40u, v3, jkPlayer_playerShortName);
+    jkStrings_Format(&jkGuiBuildMulti_waTmp[64], 0x40u, "FMT_GUI_S_MULTIPLAYER_CHARACTERS", v3, "player:s", jkPlayer_playerShortName);
     jkGuiBuildMulti_buttons[1].wstr = &jkGuiBuildMulti_waTmp[64];
     v4 = jkPlayer_GetMpcInfo(&jkGuiBuildMulti_waTmp[32], v28, v34, v33, v32);
     _v23 = v4;
@@ -967,7 +967,7 @@ int jkGuiBuildMulti_Show()
     jkGuiBuildMulti_menuEditCharacter_buttons[3].clickHandlerFunc = jkGuiBuildMulti_sub_41D830;
     jkGuiBuildMulti_menuEditCharacter_buttons[0].wstr = NULL;
     pwMultiplayerCharsStr = jkStrings_GetUniStringWithFallback("GUI_S_MULTIPLAYER_CHARACTERS");
-    jk_snwprintf(jkGuiBuildMulti_wPlayerShortName, 0x40u, pwMultiplayerCharsStr, jkPlayer_playerShortName);
+    jkStrings_Format(jkGuiBuildMulti_wPlayerShortName, 0x40u, "FMT_GUI_S_MULTIPLAYER_CHARACTERS", pwMultiplayerCharsStr, "player:s", jkPlayer_playerShortName);
     jkGuiBuildMulti_menuEditCharacter_buttons[2].wstr = jkGuiBuildMulti_wPlayerShortName;
     v1 = 0;
     do
@@ -1028,7 +1028,7 @@ LABEL_8:
                 // MOTS added a tmp array here?
                 v6 = jkGuiRend_GetString(&darr, jkGuiBuildMulti_menuEditCharacter_buttons[3].selectedTextEntry);
                 v7 = jkStrings_GetUniStringWithFallback("GUI_CONFIRM_REMOVE_PLAYER");
-                jk_snwprintf(wtmp1, 0x100u, v7, v6);
+                jkStrings_Format(wtmp1, 0x100u, "FMT_GUI_CONFIRM_REMOVE_PLAYER", v7, "player:s", v6);
                 v8 = jkStrings_GetUniStringWithFallback("GUI_REMOVE");
                 if ( jkGuiDialog_YesNoDialog(v8, wtmp1) )
                 {
@@ -1192,7 +1192,7 @@ int jkGuiBuildMulti_ShowNewCharacter(int rank, int bGameFormatIsJK, int bHasNoVa
     {
         jkGuiDialog_ErrorDialog(jkStrings_GetUniStringWithFallback("GUI_NOVALIDCHARTITLE"), jkStrings_GetUniStringWithFallback("GUI_NOVALIDCHARACTERS"));
     }
-    jk_snwprintf(&jkGuiBuildMulti_wTmp[64], 0x40u, jkStrings_GetUniStringWithFallback("GUI_S_MULTIPLAYER_CHARACTERS"), jkPlayer_playerShortName);
+    jkStrings_Format(&jkGuiBuildMulti_wTmp[64], 0x40u, "FMT_GUI_S_MULTIPLAYER_CHARACTERS", jkStrings_GetUniStringWithFallback("GUI_S_MULTIPLAYER_CHARACTERS"), "player:s", jkPlayer_playerShortName);
     jkGuiBuildMulti_pNewCharacterElements[2].wstr = &jkGuiBuildMulti_wTmp[64]; // 2
 
     if (Main_bMotsCompat) {
@@ -1203,7 +1203,7 @@ int jkGuiBuildMulti_ShowNewCharacter(int rank, int bGameFormatIsJK, int bHasNoVa
         }
         else
         {
-            jk_snwprintf(jkGuiBuildMulti_waTmpRankLabel, 0x80u, jkStrings_GetUniStringWithFallback("GUI_RANKLABELMAX"), rank);
+            jkStrings_Format(jkGuiBuildMulti_waTmpRankLabel, 0x80u, "FMT_GUI_RANKLABELMAX", jkStrings_GetUniStringWithFallback("GUI_RANKLABELMAX"), "rank:d", rank);
             jkGuiBuildMulti_pNewCharacterElements[7].wstr = jkGuiBuildMulti_waTmpRankLabel;
         }
     }
@@ -1219,7 +1219,7 @@ int jkGuiBuildMulti_ShowNewCharacter(int rank, int bGameFormatIsJK, int bHasNoVa
             stdString_snprintf(v15, 32, "RANK_%d_L", rank);
             a2a = jkStrings_GetUniStringWithFallback(v15);
             v4 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-            jk_snwprintf(&jkGuiBuildMulti_wTmp[32], 0x80u, v4, rank, a2a);
+            jkStrings_Format(&jkGuiBuildMulti_wTmp[32], 0x20u, "FMT_GUI_RANK", v4, "rank:d,name:s", rank, a2a);
             jkGuiBuildMulti_pNewCharacterElements[6].wstr = &jkGuiBuildMulti_wTmp[32]; // 5
         }
     }
@@ -1229,7 +1229,7 @@ int jkGuiBuildMulti_ShowNewCharacter(int rank, int bGameFormatIsJK, int bHasNoVa
     stdString_snprintf(v15, 32, "RANK_%d_L", v5);
     a2b = jkStrings_GetUniStringWithFallback(v15);
     v6 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-    jk_snwprintf(jkGuiBuildMulti_wTmp, 0x80u, v6, v5, a2b);
+    jkStrings_Format(jkGuiBuildMulti_wTmp, 0x20u, "FMT_GUI_RANK", v6, "rank:d,name:s", v5, a2b);
     jkGuiBuildMulti_pNewCharacterElements[8].wstr = jkGuiBuildMulti_wTmp; // 7
     jkGuiBuildMulti_pNewCharacterElements[0].wstr = NULL; // 0
 
@@ -1416,7 +1416,7 @@ int jkGuiBuildMulti_menuNewCharacter_rankArrowButtonClickHandler(jkGuiElement *p
         v6 = v2;
         v3 = jkStrings_GetUniStringWithFallback("GUI_RANK");
 LABEL_9:
-        jk_snwprintf(jkGuiBuildMulti_wTmp, 0x80u, v3, v6, v7);
+        jkStrings_Format(jkGuiBuildMulti_wTmp, 0x20u, "FMT_GUI_RANK", v3, "rank:d,name:s", v6, v7);
         jkGuiBuildMulti_pNewCharacterElements[8].wstr = jkGuiBuildMulti_wTmp;
         jkGuiRend_UpdateAndDrawClickable(&jkGuiBuildMulti_pNewCharacterElements[8], pMenu, 1);
     }
@@ -1491,7 +1491,7 @@ int jkGuiBuildMulti_ShowLoad(jkPlayerMpcInfo *pPlayerMpcInfo, char *pStrEpisode,
     jkGuiBuildMulti_menuLoadCharacter_buttons[3].clickHandlerFunc = jkGuiBuildMulti_sub_41D830;
     jkGuiBuildMulti_menuLoadCharacter_buttons[0].unistr = 0;
     v5 = jkStrings_GetUniStringWithFallback("GUI_S_MULTIPLAYER_CHARACTERS");
-    jk_snwprintf(&jkGuiBuildMulti_wTmp[64], 0x40u, v5, jkPlayer_playerShortName);
+    jkStrings_Format(&jkGuiBuildMulti_wTmp[64], 0x40u, "FMT_GUI_S_MULTIPLAYER_CHARACTERS", v5, "player:s", jkPlayer_playerShortName);
     jkGuiBuildMulti_menuLoadCharacter_buttons[2].wstr = &jkGuiBuildMulti_wTmp[64];
     jkEpisode_LoadVerify();
     v6 = -1;
@@ -1523,7 +1523,7 @@ LABEL_7:
     stdString_snprintf(tmp5, 32, "RANK_%d_L", rank);
     v21 = jkStrings_GetUniStringWithFallback(tmp5);
     v10 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-    jk_snwprintf(&jkGuiBuildMulti_wTmp[32], 0x80u, v10, rank, v21);
+    jkStrings_Format(&jkGuiBuildMulti_wTmp[32], 0x20u, "FMT_GUI_RANK", v10, "rank:d,name:s", rank, v21);
     jkGuiBuildMulti_menuLoadCharacter_buttons[9].wstr = &jkGuiBuildMulti_wTmp[32];
     v11 = 0;
     while ( 1 )
@@ -1604,7 +1604,7 @@ LABEL_18:
             case 102:
                 v17 = jkGuiRend_GetString(&darr, jkGuiBuildMulti_menuLoadCharacter_buttons[3].selectedTextEntry);
                 v18 = jkStrings_GetUniStringWithFallback("GUI_CONFIRM_REMOVE_PLAYER");
-                jk_snwprintf(wtmp1, 0x100u, v18, v17);
+                jkStrings_Format(wtmp1, 0x100u, "FMT_GUI_CONFIRM_REMOVE_PLAYER", v18, "player:s", v17);
                 v19 = jkStrings_GetUniStringWithFallback("GUI_REMOVE");
                 if ( jkGuiDialog_YesNoDialog(v19, wtmp1) )
                 {
@@ -1655,7 +1655,7 @@ void jkGuiBuildMulti_sub_41D680(jkGuiMenu *pMenu, int idx)
         v9 = jkStrings_GetUniStringWithFallback(tmp1);
         v6 = jkGuiBuildMulti_aMpcInfo[idx].jediRank;
         v2 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-        jk_snwprintf(jkGuiBuildMulti_wTmp, 0x80u, v2, v6, v9);
+        jkStrings_Format(jkGuiBuildMulti_wTmp, 0x20u, "FMT_GUI_RANK", v2, "rank:d,name:s", v6, v9);
         jkGuiBuildMulti_menuEditCharacter_buttons[7].wstr = jkGuiBuildMulti_wTmp;
         stdFnames_CopyShortName(tmp1, 16, jkGuiBuildMulti_aMpcInfo[idx].model);
         jkGuiTitle_sub_4189A0(tmp1);
@@ -1679,7 +1679,7 @@ void jkGuiBuildMulti_sub_41D680(jkGuiMenu *pMenu, int idx)
         v11 = jkStrings_GetUniStringWithFallback(tmp1);
         v7 = jkGuiBuildMulti_aMpcInfo[idx].jediRank;
         v4 = jkStrings_GetUniStringWithFallback("GUI_RANK");
-        jk_snwprintf(jkGuiBuildMulti_wTmp, 0x80u, v4, v7, v11);
+        jkStrings_Format(jkGuiBuildMulti_wTmp, 0x20u, "FMT_GUI_RANK", v4, "rank:d,name:s", v7, v11);
         jkGuiBuildMulti_menuLoadCharacter_buttons[13].wstr = jkGuiBuildMulti_wTmp;
         stdFnames_CopyShortName(tmp1, 16, jkGuiBuildMulti_aMpcInfo[idx].model);
         jkGuiTitle_sub_4189A0(tmp1);
@@ -1732,7 +1732,7 @@ static void jkGuiBuildMulti_ShowUnreadable(char16_t* pName)
 {
     char16_t wMsg[256];
 
-    jk_snwprintf(wMsg, 256, jkStrings_GetUniStringWithFallback("GUIEXT_MPC_UNREADABLE_MSG"), pName);
+    jkStrings_Format(wMsg, 256, "FMT_GUIEXT_MPC_UNREADABLE_MSG", jkStrings_GetUniStringWithFallback("GUIEXT_MPC_UNREADABLE_MSG"), "player:s", pName);
     jkGuiDialog_ErrorDialog(jkStrings_GetUniStringWithFallback("GUIEXT_MPC_UNREADABLE_TITLE"), wMsg);
 }
 
