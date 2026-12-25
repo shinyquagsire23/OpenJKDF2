@@ -1,4 +1,5 @@
 #include "jkStrings.h"
+#include "Main.h"
 
 #include "General/stdStrTable.h"
 #include "Cog/jkCog.h"
@@ -249,11 +250,35 @@ int jkStrings_LocaleSave(const char *id)
     return 1;
 }
 
+/* A single language file can contain both games. Never expose MotS-only
+ * overrides to JK, and use the ordinary shared key when no override exists.
+ * FMT_MOTS_ remains a named template, not a legacy printf format. */
+static const uint16_t *jkStrings_LocaleFindScoped(const char *key)
+{
+    if (!key) return NULL;
+    if (Main_bMotsCompat) {
+        char scoped[136];
+        int n;
+        if (!strncmp(key, "FMT_", 4))
+            n = snprintf(scoped, sizeof(scoped), "FMT_MOTS_%s", key + 4);
+        else
+            n = snprintf(scoped, sizeof(scoped), "MOTS_%s", key);
+        if (n > 0 && (size_t)n < sizeof(scoped)) {
+            const uint16_t *value = jkLocalePack_Find(jkStrings_localePack, scoped);
+            if (value) return value;
+        }
+        /* Credits reuse numbered keys for different people and roles.
+         * Until expansion credits are translated, retain their base text. */
+        if (!strncmp(key, "CREDITS_", 8)) return NULL;
+    }
+    return jkLocalePack_Find(jkStrings_localePack, key);
+}
+
 char16_t *jkStrings_GetOverride(const char *key)
 {
     if (!key) return NULL;
     if (!strncmp(key, "FMT_", 4)) return NULL;
-    char16_t *value = (char16_t *)jkLocalePack_Find(jkStrings_localePack, key);
+    char16_t *value = (char16_t *)jkStrings_LocaleFindScoped(key);
     if (value) return value;
     return stdStrTable_GetValue(&jkStrings_tableExtOver, key);
 }
@@ -377,7 +402,7 @@ void jkStrings_VFormat(char16_t *out, size_t capacity, const char *fmtKey,
     if (!out || !capacity) return;
 #ifdef QOL_IMPROVEMENTS
     const char16_t *pattern = fmtKey && !strncmp(fmtKey, "FMT_", 4)
-        ? (const char16_t *)jkLocalePack_Find(jkStrings_localePack, fmtKey) : NULL;
+        ? (const char16_t *)jkStrings_LocaleFindScoped(fmtKey) : NULL;
     if (pattern && schema) {
         jkLocaleFormatArg args[JKLOCALE_FORMAT_MAX_ARGS];
         char names[JKLOCALE_FORMAT_MAX_ARGS][32];
