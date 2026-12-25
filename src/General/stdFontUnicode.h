@@ -7,9 +7,9 @@
  * No FreeType, Python or new link dependency is needed by the engine. */
 #if defined(QOL_IMPROVEMENTS) && defined(SDL2_RENDER) && defined(NO_JK_MMAP)
 
-#define STDFONT_U_MAX_GLYPHS 2048
+#define STDFONT_U_MAX_GLYPHS 4096
 #define STDFONT_U_MAX_MASK 96
-#define STDFONT_U_ATLAS_MAX 2048
+#define STDFONT_U_ATLAS_MAX 4096
 
 typedef struct {
     uint16_t cp;
@@ -101,11 +101,12 @@ static stdFontUnicodeGlyph *stdFontUnicode_Read(unsigned *count)
     stdFile_t file=std_g_pHS->fileOpen("fonts\\unicode-fallback.ufg","rb");
     if (!file) file=std_g_pHS->fileOpen("resource/fonts/unicode-fallback.ufg","rb");
     if (!file) file=std_g_pHS->fileOpen("Resource/fonts/unicode-fallback.ufg","rb");
-    if (!file) return NULL;
+    if (!file) { stdPlatform_Printf("UFG-DIAG: atlas not found\n"); return NULL; }
     uint8_t hdr[6];
     stdFontUnicodeGlyph *out=NULL;
     if (std_g_pHS->fileRead(file,hdr,sizeof(hdr)) != sizeof(hdr) || memcmp(hdr,"UFG1",4)) goto fail;
     unsigned n=hdr[4] | ((unsigned)hdr[5]<<8);
+    stdPlatform_Printf("UFG-DIAG: records=%u limit=%u\n", n, STDFONT_U_MAX_GLYPHS);
     if (!n || n>STDFONT_U_MAX_GLYPHS) goto fail;
     out=STD_ALLOC(n*sizeof(*out));
     if (!out) goto fail;
@@ -150,6 +151,7 @@ static void stdFontUnicode_Extend(stdFont *font)
 {
     if (!font || !font->pBitmap || !font->pBitmap->mipSurfaces || stdFontUnicode_Find(font)) return;
     stdBitmap *original=font->pBitmap;
+    stdPlatform_Printf("UFG-DIAG: extending font\n");
     tVBuffer *src=original->mipSurfaces[0];
     if (!src || src->format.height<4 || src->format.height>96 ||
         (src->format.format.bpp!=8 && src->format.format.bpp!=16)) return;
@@ -212,6 +214,16 @@ static void stdFontUnicode_Extend(stdFont *font)
         int dw=stdFontUnicode_Scale(g->w,capw,27);
         int dh=stdFontUnicode_Scale(g->h,caph,35);
         int dy=baseline+stdFontUnicode_Scale(g->top,caph,35);
+        /* CJK ideographs have square proportions; do not squeeze them to
+         * the width of a condensed Latin H. Keep punctuation on its baseline. */
+        if ((g->cp>=0x3000 && g->cp<=0x30ff) ||
+            (g->cp>=0x3400 && g->cp<=0x9fff) ||
+            (g->cp>=0xf900 && g->cp<=0xfaff) ||
+            (g->cp>=0xff00 && g->cp<=0xffef)) {
+            dw=stdFontUnicode_Scale(g->w,caph,44);
+            dh=stdFontUnicode_Scale(g->h,caph,44);
+            dy=baseline+stdFontUnicode_Scale(g->top-4,caph,44);
+        }
         if (dw<1) dw=1;
         if (dh<1) dh=1;
         if (dy<0) {dh+=dy;dy=0;}
