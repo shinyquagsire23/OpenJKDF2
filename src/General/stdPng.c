@@ -13,6 +13,7 @@
 #ifdef STD3D_SUPPORTS_HD_ASSETS
 #include <stdio.h>
 #include <png.h>
+#include "Main/jkRes.h"
 #include "external/fcaseopen/fcaseopen.h"
 #endif
 
@@ -51,6 +52,7 @@ typedef struct stdPngReadStream
 {
     FILE* fp;
     stdFile_t hsFile;
+    stdFile_t resFile;
 } stdPngReadStream;
 
 static void stdPng_ReadCallback(png_structp png_ptr, png_bytep data, png_size_t length)
@@ -65,6 +67,8 @@ static void stdPng_ReadCallback(png_structp png_ptr, png_bytep data, png_size_t 
     size_t got = 0;
     if (stream->fp)
         got = fread(data, 1, length, stream->fp);
+    else if (stream->resFile)
+        got = jkRes_FileRead(stream->resFile, data, length);
     else if (stream->hsFile && std_g_pHS && std_g_pHS->fileRead)
         got = (size_t)std_g_pHS->fileRead(stream->hsFile, data, length);
 
@@ -80,6 +84,11 @@ static void stdPng_CloseStream(stdPngReadStream* stream)
     {
         fclose(stream->fp);
         stream->fp = NULL;
+    }
+    if (stream->resFile)
+    {
+        jkRes_FileClose(stream->resFile);
+        stream->resFile = 0;
     }
     if (stream->hsFile && std_g_pHS && std_g_pHS->fileClose)
     {
@@ -149,6 +158,7 @@ static int stdPng_OpenStream(stdPngReadStream* stream, const char* name)
 {
     stream->fp = NULL;
     stream->hsFile = 0;
+    stream->resFile = 0;
 
 #if !defined(_WIN32)
     int handled = 0;
@@ -265,7 +275,9 @@ int stdPng_LoadFromPath(
 #endif
 }
 
-int stdPng_LoadAsRgba(
+// Added: Share RGBA decoding between ordinary and priority-aware PNGs.
+static int stdPng_LoadAsRgbaInternal(
+    const char* originalPath,
     const char* name,
     int* outWidth,
     int* outHeight,
@@ -282,9 +294,18 @@ int stdPng_LoadAsRgba(
     if (!name || !name[0] || !outWidth || !outHeight || !outHasAlpha || !outRgbaData)
         return 0;
 
-    stdPngReadStream stream;
-    if (!stdPng_OpenStream(&stream, name))
+    stdPngReadStream stream = {0};
+    if (originalPath)
+    {
+        // Added: Respect the original resource loading priority.
+        stream.resFile = jkRes_OpenReplacement(originalPath, name);
+        if (!stream.resFile)
+            return 0;
+    }
+    else if (!stdPng_OpenStream(&stream, name))
+    {
         return 0;
+    }
 
     png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
     if (!png_ptr)
@@ -383,7 +404,55 @@ int stdPng_LoadAsRgba(
     *outRgbaData = (uint8_t*)rgba;
     return 1;
 #else
+    (void)originalPath;
     (void)name;
     return 0;
 #endif
+}
+
+int stdPng_LoadAsRgba(
+    const char* name,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    uint8_t** outRgbaData
+)
+{
+    return stdPng_LoadAsRgbaInternal(
+        NULL,
+        name,
+        outWidth,
+        outHeight,
+        outHasAlpha,
+        outRgbaData
+    );
+}
+
+// Added: Load PNG artwork only when its resource priority permits replacement.
+int stdPng_LoadReplacementAsRgba(
+    const char* originalPath,
+    const char* replacementPath,
+    int* outWidth,
+    int* outHeight,
+    int* outHasAlpha,
+    uint8_t** outRgbaData
+)
+{
+    if (!originalPath || !originalPath[0])
+    {
+        if (outWidth) *outWidth = 0;
+        if (outHeight) *outHeight = 0;
+        if (outHasAlpha) *outHasAlpha = 0;
+        if (outRgbaData) *outRgbaData = NULL;
+        return 0;
+    }
+
+    return stdPng_LoadAsRgbaInternal(
+        originalPath,
+        replacementPath,
+        outWidth,
+        outHeight,
+        outHasAlpha,
+        outRgbaData
+    );
 }

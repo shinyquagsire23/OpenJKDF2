@@ -34,6 +34,9 @@ void jkRes_New(char *path);
 void jkRes_FreeGobs(int idx); // Added: This seems to be inlined everywhere
 void jkRes_LoadGob(char *a1);
 int jkRes_LoadCd(char *a1);
+// Added: Resource hierarchy generation for cache invalidation.
+uint32_t jkRes_GetResourceGeneration(void);
+
 void jkRes_HookHS();
 void jkRes_UnhookHS();
 int jkRes_FileExists(const char *fpath, char *a2, int len);
@@ -54,6 +57,11 @@ int jkRes_LoadCD(int a1);
 //static int (*jkRes_LoadNew)(jkResGob *a1, char *a2, int a3) = (void*)jkRes_LoadNew_ADDR;
 
 stdFile_t jkRes_FileOpen(const char *fpath, const char *mode);
+// Added: PNG resource priority support.
+stdFile_t jkRes_OpenReplacement(
+    const char* originalPath,
+    const char* replacementPath
+);
 int jkRes_FileClose(stdFile_t fd);
 size_t jkRes_FileRead(stdFile_t fd, void* out, size_t len);
 size_t jkRes_FileWrite(stdFile_t fd, void* out, size_t len);
