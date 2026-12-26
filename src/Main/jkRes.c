@@ -526,6 +526,12 @@ stdFile_t jkRes_FileOpen(const char *fpath, const char *mode)
             v12 = pLowLevelHS->fileOpen(jkRes_idkGobPath, mode);
             if ( v12 )
             {
+                // Added: Close what an earlier directory had. This loose file takes its place, and the
+                // first one stayed open for good. A GOB has 16 handles, and jk_.cd (asked for at every
+                // missing movie) used one each time, until the level's own COGs failed to open.
+                if ( v6 )
+                    jkRes_FileClose((stdFile_t)(resIdx + 1));
+
                 v13 = resIdx;
                 jkRes_aFiles[v13].useLowLevel = 1;
                 jkRes_aFiles[v13].fsHandle = v12;
