@@ -375,20 +375,39 @@ int jkGuiSingleplayer_Show()
                                     // Added: Identify cinematic JKLs selected through Debug Play.
                                     int bCinematicJkl = 0;
 
-                                    if (debug_episode_idx >= 0 &&
-                                        debug_episode_idx < jkGui_episodeLoad.numSeq &&
-                                        jkGui_episodeLoad.paEntries)
+                                    if (jkGui_episodeLoad.paEntries)
                                     {
-                                        jkEpisodeEntry* pEntry =
-                                            &jkGui_episodeLoad.paEntries[debug_episode_idx];
+                                        jkEpisodeEntry* pEntry = NULL;
 
-                                        const char* pEntryExt = strrchr(pEntry->fileName, '.');
-
-                                        if (pEntry->type == 1 &&
-                                            pEntryExt &&
-                                            !__strcmpi(pEntryExt, ".jkl"))
+                                        // Match the selected filename and prefer its episode line number.
+                                        for (int j = 0; j < jkGui_episodeLoad.numSeq; j++)
                                         {
-                                            bCinematicJkl = 1;
+                                            jkEpisodeEntry* ent = &jkGui_episodeLoad.paEntries[j];
+
+                                            if (__strcmpi(ent->fileName, v25))
+                                                continue;
+
+                                            // Filesystem-discovered entries may lack an episode line number.
+                                            if (!pEntry)
+                                                pEntry = ent;
+
+                                            if (ent->lineNum == debug_episode_idx)
+                                            {
+                                                pEntry = ent;
+                                                break;
+                                            }
+                                        }
+
+                                        if (pEntry)
+                                        {
+                                            const char* pEntryExt = strrchr(pEntry->fileName, '.');
+
+                                            if (pEntry->type == 1 &&
+                                                pEntryExt &&
+                                                !__strcmpi(pEntryExt, ".jkl"))
+                                            {
+                                                bCinematicJkl = 1;
+                                            }
                                         }
                                     }
 
