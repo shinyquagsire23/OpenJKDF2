@@ -52,6 +52,13 @@ static int sithControl_008d7f5c = 0;
 int sithControl_physStepsThisFrame = -1;
 static flex_t sithControl_turnAxisBank = 0.0;
 
+// A step-less frame may already have moved the mouse delta out of
+// Window's accumulator. Discard it too when input is explicitly reset.
+void sithControl_ClearPendingTurn(void)
+{
+    sithControl_turnAxisBank = 0.0;
+}
+
 // Added: the raw turn axis (mouse) is a per-frame delta, turned into a yaw velocity for
 // one frame of physics. With fixed-step physics, frames that run no step dropped their
 // delta and the next step scaled up only its own frame's delta, so far above the step
@@ -255,6 +262,7 @@ int sithControl_Open()
 {
     if (stdControl_Open())
     {
+        sithControl_ClearPendingTurn();
         sithControl_msIdle = 0;
         sithControl_bOpened = 1;
         return 1;
@@ -264,6 +272,7 @@ int sithControl_Open()
 
 void sithControl_Close()
 {
+    sithControl_ClearPendingTurn();
     if ( sithControl_bOpened )
     {
         if ( stdControl_Close() )

@@ -311,9 +311,9 @@ flex_t stdControl_ReadAxis(int axisNum)
     flex_t result; // st7
     int v2; // ecx
     int v3; // edx
-    int v4; // eax
+    stdControlAxisValue_t v4;
     int v5; // edx
-    int v9; // [esp+8h] [ebp+4h]
+    stdControlAxisValue_t v9;
 
     if ( !stdControl_bControlsActive )
         return 0.0;
@@ -361,9 +361,9 @@ flex_t stdControl_ReadAxis(int axisNum)
     return result;
 }
 
-int stdControl_ReadAxisRaw(int axisNum)
+stdControlAxisValue_t stdControl_ReadAxisRaw(int axisNum)
 {
-    int result; // eax
+    stdControlAxisValue_t result;
 
     if ( !stdControl_bControlsActive )
         return 0;
