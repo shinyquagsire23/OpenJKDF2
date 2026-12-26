@@ -7,6 +7,7 @@
 #include "Win95/Window.h"
 #include "World/jkPlayer.h"
 #include "Platform/Common/stdUpdater.h"
+#include "Engine/sithRender.h"
 #include "stdPlatform.h"
 #include "jk.h"
 
@@ -34,6 +35,7 @@ int sithCvar_Startup()
 
     jkPlayer_StartupVars();
     stdUpdater_StartupCvars();
+    sithRender_StartupCvars(); // Added: r_adjoinWalk*
 
     sithCvar_LoadGlobals();
 

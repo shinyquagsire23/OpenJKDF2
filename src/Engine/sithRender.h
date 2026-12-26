@@ -57,6 +57,13 @@ void sithRender_WorldFlash(flex_t arg1,flex_t arg2);
 // Fullbright console cheat
 extern int sithRender_bFullbright;
 
+// Added: the adjoin walk's step cap, re-entry prune and stats line (cvars r_adjoinWalk*; see sithRender.c)
+#define SITHRENDER_ADJOIN_WALK_MAX_DEFAULT (0x100000)
+extern int sithRender_adjoinWalkMax;
+extern int sithRender_adjoinWalkPrune;
+extern int sithRender_adjoinWalkStats;
+void sithRender_StartupCvars();
+
 // Added
 void sithRender_RenderDebugLight(flex_t intensity, rdVector3* pos);
 
