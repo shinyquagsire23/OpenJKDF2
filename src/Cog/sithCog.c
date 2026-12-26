@@ -1,3 +1,4 @@
+void sithCogNet_Reset(void);
 #include "sithCog.h"
 
 #include "jk.h"
@@ -143,9 +144,12 @@ int32_t sithCog_Startup()
 // Added: Register all new COG verbs last
 int32_t sithCog_StartupEnhanced()
 {
-    if (!Main_bEnhancedCogVerbs) return 1;
-
     SithCogSymbolTable* ctx = sithCog_g_pSymbolTable;
+
+    extern void sithCogNet_Register(SithCogSymbolTable*);
+    sithCogNet_Register(ctx);
+
+    if (!Main_bEnhancedCogVerbs) return 1;
 
     // Generic
     if (!Main_bMotsCompat) {
@@ -389,6 +393,7 @@ int32_t sithCog_StartupEnhanced()
 
 void sithCog_Shutdown()
 {
+    sithCogNet_Reset();
     sithCogParse_FreeSymbolTable(sithCog_g_pSymbolTable);
     if ( sithCog_g_pHashtable )
     {
@@ -516,6 +521,7 @@ LABEL_26:
 // MOTS altered
 void sithCog_Close()
 {
+    sithCogNet_Reset();
     if ( sithCog_bOpened )
     {
         sithCog_BroadcastMessageEx(SITH_MESSAGE_SHUTDOWN, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0);
