@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #define RD_PROC_FLAG_SABER_RGB 0x40000000u
+#define RD_PROC_FLAG_VERTEX_RGB 0x20000000u // Added: face was lit in RGB vertex color mode
 #define RD_TRI_FLAG_SABER_RGB  0x40000
 
 #ifdef RDCACHE_RENDER_LINES
@@ -413,7 +414,7 @@ int rdCache_SendFaceListToHardware()
         v129 = 1;
     }
 
-    if ( v0 || v1 || (rdGetVertexColorMode() == 1)) // MOTS added
+    if ( v0 || v1 ) // Altered: RGB vertex color mode is checked per face below
     {
         flags_idk |= 0x8000;
     }
@@ -434,6 +435,12 @@ int rdCache_SendFaceListToHardware()
         {
             flags_idk_ |= RD_TRI_FLAG_SABER_RGB;
         }
+        // Altered: per face, so RGB-lit and mono faces can share one flush
+        const int bVertexRGB = (active_6c->light_flags & RD_PROC_FLAG_VERTEX_RGB) != 0;
+        if (bVertexRGB) // MOTS added
+        {
+            flags_idk_ |= 0x8000;
+        }
         if ( (rdroid_g_curRenderOptions & 2) != 0 )
             v148 = active_6c->ambientLight;
         else
@@ -441,7 +448,7 @@ int rdCache_SendFaceListToHardware()
 
         // Added: We need to know if a face is flex_d_t-sided
         if ((active_6c->type & RD_FF_DOUBLE_SIDED) &&
-            (active_6c->light_flags & ~RD_PROC_FLAG_SABER_RGB))
+            (active_6c->light_flags & ~(RD_PROC_FLAG_SABER_RGB | RD_PROC_FLAG_VERTEX_RGB)))
         {
             flags_idk_ |= 0x10000;
         }
@@ -745,7 +752,7 @@ int rdCache_SendFaceListToHardware()
             {
                 // MOTS added
 #ifdef JKM_LIGHTING
-                if (rdGetVertexColorMode() == 1) {
+                if (bVertexRGB) {
                     flex_t* iterRedIntense = active_6c->paRedIntensities;
                     flex_t* iterGreenIntense = active_6c->paGreenIntensities;
                     flex_t* iterBlueIntense = active_6c->paBlueIntensities;
@@ -785,7 +792,7 @@ int rdCache_SendFaceListToHardware()
 
 #ifdef TARGET_TWL
                 // Added: populate this here too
-                if (!(rdGetVertexColorMode() != 1 || lighting_capability != 3) && lighting_capability != 0) {
+                if (bVertexRGB && lighting_capability == 3) {
                     v24 = active_6c->extralight + active_6c->light_level_static;
                     v25 = stdMath_Clamp(v24, 0.0, 1.0);
                     v26 = stdMath_Clamp(v25, v148, 1.0);
@@ -873,7 +880,7 @@ int rdCache_SendFaceListToHardware()
                 else
                 {
                     // MOTS added
-                    if (rdGetVertexColorMode() != 1 || lighting_capability != 3)
+                    if (!bVertexRGB || lighting_capability != 3)
                     {
                         if ( lighting_capability == 3 )
                             light_level = active_6c->vertexIntensities[vtx_idx];
@@ -1108,7 +1115,7 @@ solid_tri:
         {
             // MOTS added
 #ifdef JKM_LIGHTING
-            if (rdGetVertexColorMode() == 1) {
+            if (bVertexRGB) {
                 flex_t* iterRedIntense = active_6c->paRedIntensities;
                 flex_t* iterGreenIntense = active_6c->paGreenIntensities;
                 flex_t* iterBlueIntense = active_6c->paBlueIntensities;
@@ -1243,7 +1250,7 @@ LABEL_232:
             else
             {
                 // MOTS added
-                if (rdGetVertexColorMode() != 1 || lighting_capability != 3)
+                if (!bVertexRGB || lighting_capability != 3)
                 {
                     v91 = (rdColormap *)active_6c->colormap;
                     if ( lighting_capability == 3 )
@@ -1705,6 +1712,11 @@ int rdCache_AddProcFace(int a1, unsigned int num_vertices, char flags)
     v9 = 0;
     procFace->numVertices = num_vertices;
     procFace->vertexColorMode = v6;
+    // Added: remember the vertex color mode this face was lit in
+    if (rdGetVertexColorMode() == 1)
+        procFace->light_flags |= RD_PROC_FLAG_VERTEX_RGB;
+    else
+        procFace->light_flags &= ~RD_PROC_FLAG_VERTEX_RGB;
     
     // Added (MOTS also added? lol)
     y_min_related = 3.4e38;
