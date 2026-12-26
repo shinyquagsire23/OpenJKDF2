@@ -207,8 +207,13 @@ int stdSound_Startup()
 	alListener3f(AL_POSITION, 0, 0, 1.0f);
     alListener3f(AL_VELOCITY, 0, 0, 0);
 	alListenerfv(AL_ORIENTATION, stdSound_listenerOri);
-    alListenerf(AL_ROLLOFF_FACTOR, 0.0f);
-    alListenerf(AL_REFERENCE_DISTANCE, 5.0f);
+    // Altered: retail turns DirectSound3D's distance attenuation off (JK.EXE stdSound_Startup,
+    // 0x004370BB: IDirectSound3DListener::SetRolloffFactor(0)) and applies only its own falloff
+    // (sithSoundMixer's minrad/maxrad volume). In DS3D the rolloff factor is a listener property;
+    // in OpenAL it is per source, so alListenerf(AL_ROLLOFF_FACTOR / AL_REFERENCE_DISTANCE) was
+    // rejected and every positional sound also got OpenAL's default inverse-distance rolloff.
+    // No distance model means no attenuation; direction-based panning is kept.
+    alDistanceModel(AL_NONE);
     alListenerf(AL_MAX_GAIN, 1.0f);
     alListenerf(AL_MIN_GAIN, 0.0f);
 
