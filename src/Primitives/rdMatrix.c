@@ -121,6 +121,23 @@ void rdMatrix_BuildRotate34(rdMatrix34 *mat, const rdVector3 *pyr)
     rdMatrix_Build34(mat, pyr, &zeroVec);
 }
 
+#if defined(QOL_IMPROVEMENTS) && !defined(EXPERIMENTAL_FIXED_POINT)
+// A player can receive hundreds of small signed yaw steps per second.
+// The retail table loses up to one sample at the 360 degree seam on
+// every negative step. Keep that table for general Euler rotations.
+void rdMatrix_BuildPlayerYaw34(rdMatrix34 *mat, flex_t yawDegrees)
+{
+    double radians = (double)yawDegrees * (3.14159265358979323846 / 180.0);
+    flex_t s = (flex_t)sin(radians);
+    flex_t c = (flex_t)cos(radians);
+    rdMatrix_Identity34(mat);
+    mat->rvec.x = c;
+    mat->rvec.y = s;
+    mat->lvec.x = -s;
+    mat->lvec.y = c;
+}
+#endif
+
 void rdMatrix_BuildInverseRotate34(rdMatrix34 *out, const rdVector3 *rot)
 {
     flex_t x_rad_sin, x_rad_cos;
