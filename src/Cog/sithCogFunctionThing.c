@@ -1,4 +1,5 @@
 #include "sithCogFunctionThing.h"
+#include "Devices/sithControl.h"
 
 #include <stdint.h>
 #include "World/sithSector.h"
@@ -2036,6 +2037,7 @@ void sithCogFunctionThing_SetThingRotVel(sithCog *pCog)
     SithThing* pThing = sithCogExec_PopThing(pCog);
     if ( pThing && pThing->moveType == SITH_MT_PHYSICS)
     {
+        sithControl_ReleaseTurnRate(pThing);
         rdVector_Copy3(&pThing->physicsParams.angularVelocity, &popped_vector3);
         if (COG_SHOULD_SYNC(pCog))
         {
