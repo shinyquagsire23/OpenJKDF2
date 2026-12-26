@@ -19,6 +19,7 @@
 #include "Gameplay/sithEvent.h"
 #include "Engine/sithRender.h"
 #include "Engine/sithCamera.h"
+#include "Platform/std3D.h"
 #include "World/sithSprite.h"
 #include "Engine/sithParticle.h"
 #include "Engine/sithPuppet.h"
@@ -213,6 +214,13 @@ int sithOpen()
     sithAIAwareness_Startup();
     sithRender_Open();
     sithWeapon_StartupEntry();
+
+    // Added: Precache indexed textures after world initialization.
+#if defined(SDL2_RENDER) && defined(TARGET_CAN_JKGM) \
+    && !defined(RDMATERIAL_LRU_LOAD_UNLOAD)
+    std3D_PreloadIndexedWorldTextures();
+#endif
+
     sith_bOpen = 1;
     return 1;
 }
