@@ -3,6 +3,8 @@
 #include "World/sithThing.h"
 #include "World/sithWeapon.h"
 #include "World/sithItem.h"
+#include "Dss/sithMulti.h"
+#include "Dss/sithDSSThing.h"
 #include "World/sithActor.h"
 #include "World/sithSector.h"
 #include "Engine/sithIntersect.h"
@@ -864,7 +866,47 @@ LABEL_81:
             rdVector_Copy3(&direction, &out);
             sithThing_SetSector(v5, sectTmp, 0);
             if ( v5->msecLifeLeft )
-                sithThing_DestroyThing(v5);
+            {
+                // Added: dynamic non-respawning pickups (pulled guns, backpacks)
+                // exist on every peer, so one peer removing its copy alone leaves
+                // the others out of step.
+                int bDynamicPickup = sithNet_isMulti
+                     && sithMessage_g_outputstream
+                     && v5->type == SITH_THING_ITEM
+                     && !(v5->itemParams.flags & SITH_ITEM_RESPAWN_MP)
+                     && (((uint32_t)v5->guid >> 16) - 1u) < (uint32_t)JKPLAYER_NUM_INFOS;
+                int bMayRemove = sithNet_isServer
+                     || (playerThingIdx >= 0 && (((uint32_t)v5->guid >> 16) == (uint32_t)(playerThingIdx + 1)));
+                if ( bDynamicPickup && !bMayRemove )
+                {
+                    // A bystander (neither the host nor the pickup's creator) keeps
+                    // its copy, as the engine already does for things without a
+                    // timer; destroying it here would hide the pickup from this
+                    // player only. The position and sector were just put back to
+                    // where this step started. If that is still outside the sector
+                    // (a pulled gun that flew through a wall while collide==0),
+                    // return the pickup to where it was created.
+                    if ( !sithIntersect_IsSphereInSector(&v5->position, 0.0, v5->sector)
+                         && v5->itemParams.sector
+                         && sithIntersect_IsSphereInSector(&v5->itemParams.position, 0.0, v5->itemParams.sector) )
+                    {
+                        rdVector_Zero3(&v5->physicsParams.vel);
+                        sithThing_ExitSector(v5);
+                        sithThing_SetPositionAndOrient(v5, &v5->itemParams.position, &v5->orient);
+                        sithThing_SetSector(v5, v5->itemParams.sector, 1);
+                    }
+                }
+                else
+                {
+                    sithThing_DestroyThing(v5);
+                    // The creator or the host removes it for everyone; otherwise it
+                    // would stay stranded on peers (and for pulled guns, stuck
+                    // unpickupable at collide==0 if freed in a multi-step frame
+                    // before sithThing_SyncThings runs).
+                    if ( bDynamicPickup )
+                        sithDSSThing_DestroyThing(v5->guid, -1);
+                }
+            }
         }
         else {
             for (int i = 0; i < sithWorld_g_pCurrentWorld->numSectors; i++)

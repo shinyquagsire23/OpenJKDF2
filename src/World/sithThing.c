@@ -590,6 +590,26 @@ void sithThing_RemoveThing(SithThing* pThing)
     int32_t v3; // eax
     int32_t v5; // eax
 
+    // Added: in a multi-step frame (150 Hz physics), a thing queued for sync
+    // can be freed and its slot reused before sithThing_SyncThings() runs at
+    // end-of-frame. Evict it from the sync queue before freeing the slot.
+    for (int i = 0; i < sithNet_syncIdx; )
+    {
+        if ( sithNet_aSyncThings[i] == pThing )
+        {
+            sithNet_syncIdx--;
+            for (int j = i; j < sithNet_syncIdx; j++)
+            {
+                sithNet_aSyncThings[j] = sithNet_aSyncThings[j + 1];
+                sithNet_aSyncFlags[j] = sithNet_aSyncFlags[j + 1];
+            }
+        }
+        else
+        {
+            i++;
+        }
+    }
+
     if ( sithNet_isMulti && sithNet_isServer && (pThing->guid & 0xFFFF0000) == 0 )
         sithMulti_RemoveStaticThing(pThing->guid);
 
