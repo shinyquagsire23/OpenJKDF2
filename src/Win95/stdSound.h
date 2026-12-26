@@ -62,6 +62,7 @@ typedef struct stdALBuffer
     int bHasVel;
     ALfloat pos[3];
     ALfloat vel[3];
+    ALfloat pan; // Listener-relative mono pan, -1 left to +1 right
 } stdALBuffer;
 #else
 typedef struct IDirectSoundBuffer
