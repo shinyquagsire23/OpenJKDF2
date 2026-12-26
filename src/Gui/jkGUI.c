@@ -98,8 +98,36 @@ const char* jkGui_aFonts[JKGUI_NUM_FONTS] = {
 
 static int jkGui_bInitialized;
 
+#ifdef QOL_IMPROVEMENTS
+#include "jkGUILocaleRefresh.h"
+
+/* All current jkGui_InitMenu callers use static menus. Register once rather
+ * than calling menu/renderer startup again on a locale change. */
+#define JKGUI_LOCALE_MAX_MENUS 128
+static jkGuiMenu *jkGui_localeMenus[JKGUI_LOCALE_MAX_MENUS];
+static size_t jkGui_localeMenuCount;
+
+static void jkGui_RegisterLocaleMenu(jkGuiMenu *menu)
+{
+    for (size_t i = 0; i < jkGui_localeMenuCount; ++i)
+        if (jkGui_localeMenus[i] == menu) return;
+    if (jkGui_localeMenuCount < JKGUI_LOCALE_MAX_MENUS)
+        jkGui_localeMenus[jkGui_localeMenuCount++] = menu;
+}
+
+void jkGui_RefreshLocale(void)
+{
+    for (size_t i = 0; i < jkGui_localeMenuCount; ++i)
+        jkGui_LocaleRefreshMenu(jkGui_localeMenus[i]);
+}
+#endif
+
+
 void jkGui_InitMenu(jkGuiMenu *menu, stdBitmap *bgBitmap)
 {
+#ifdef QOL_IMPROVEMENTS
+    jkGui_RegisterLocaleMenu(menu);
+#endif
     if ( bgBitmap )
     {
         // Added
@@ -361,6 +389,10 @@ int jkGui_Startup()
 
 void jkGui_Shutdown()
 {
+#ifdef QOL_IMPROVEMENTS
+    memset(jkGui_localeMenus, 0, sizeof(jkGui_localeMenus));
+    jkGui_localeMenuCount = 0;
+#endif
     stdPlatform_Printf("OpenJKDF2: %s\n", __func__);
 
     char playerShortName[32];

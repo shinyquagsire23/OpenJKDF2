@@ -127,7 +127,7 @@ int jkControl_HandleHudKeys(SithThing *player, flex_t b)
             {
                 if (sithThing_MotsTick(0xe,1,3.0)) { // MOTS altered
                     jkGame_ScreensizeIncrease();
-                    jk_snwprintf(v16, 0x80u, jkStrings_GetUniStringWithFallback("GAME_SCREENSIZE"), jkGame_screenSize);
+                    jkStrings_Format(v16, 0x80u, "FMT_GAME_SCREENSIZE", jkStrings_GetUniStringWithFallback("GAME_SCREENSIZE"), "size:d", jkGame_screenSize);
                     jkDev_PrintUniString(v16);
                 }
                 i = v15 == 0;
@@ -137,7 +137,7 @@ int jkControl_HandleHudKeys(SithThing *player, flex_t b)
             {
                 if (sithThing_MotsTick(0xe,-1,3.0)) { // MOTS altered
                     jkGame_ScreensizeDecrease();
-                    jk_snwprintf(v16, 0x80u, jkStrings_GetUniStringWithFallback("GAME_SCREENSIZE"), jkGame_screenSize);
+                    jkStrings_Format(v16, 0x80u, "FMT_GAME_SCREENSIZE", jkStrings_GetUniStringWithFallback("GAME_SCREENSIZE"), "size:d", jkGame_screenSize);
                     jkDev_PrintUniString(v16);
                 }
                 i = v15 == 0;
@@ -149,7 +149,7 @@ int jkControl_HandleHudKeys(SithThing *player, flex_t b)
         {
             if (sithThing_MotsTick(0xe,0,4.0)) { // MOTS altered
                 jkGame_Gamma();
-                jk_snwprintf(v16, 0x80u, jkStrings_GetUniStringWithFallback("GAME_GAMMA"), jkGame_gamma);
+                jkStrings_Format(v16, 0x80u, "FMT_GAME_GAMMA", jkStrings_GetUniStringWithFallback("GAME_GAMMA"), "level:d", jkGame_gamma);
                 jkDev_PrintUniString(v16);
             }
             i = v15 == 0;

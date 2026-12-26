@@ -187,18 +187,18 @@ void stdUpdater_GetUpdateText(char16_t* pOut, size_t outSz)
     // TODO: i8n
     if (stdUpdater_bCompletedUpdate) {
 #if defined(WIN64_STANDALONE)
-        jk_snwprintf(pOut, outSz/sizeof(char16_t), jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_COMPLETE_RESTART"));
+        jk_snwprintf(pOut, outSz/sizeof(char16_t), u"%s", jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_COMPLETE_RESTART"));
 #else
-        jk_snwprintf(pOut, outSz/sizeof(char16_t), jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_COMPLETE_SEMIAUTO"));
+        jk_snwprintf(pOut, outSz/sizeof(char16_t), u"%s", jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_COMPLETE_SEMIAUTO"));
 #endif
         return;
     }
     else if (stdUpdater_bDownloading) {
-        jk_snwprintf(pOut, outSz/sizeof(char16_t), jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_DOWNLOADING"));
+        jk_snwprintf(pOut, outSz/sizeof(char16_t), u"%s", jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_DOWNLOADING"));
         return;
     }
     
-    jk_snwprintf(pOut, outSz/sizeof(char16_t), jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_IS_AVAIL"), openjkdf2_aReleaseVersion, stdUpdater_strUpdateVersion.c_str());
+    jkStrings_Format(pOut, outSz/sizeof(char16_t), "FMT_GUIEXT_UPDATE_IS_AVAIL", jkStrings_GetUniStringWithFallback("GUIEXT_UPDATE_IS_AVAIL"), "current:S,available:S", openjkdf2_aReleaseVersion, stdUpdater_strUpdateVersion.c_str());
 }
 
 void stdUpdater_Win64UpdateThread()

@@ -297,7 +297,7 @@ void jkGuiPlayer_ShowNewPlayer(int a1)
                 break;
             case 3:
                 v9 = jkStrings_GetUniStringWithFallback("GUI_CONFIRM_REMOVE_PLAYER");
-                jk_snwprintf(v24, 0x100u, v9, a2);
+                jkStrings_Format(v24, 0x100u, "FMT_GUI_CONFIRM_REMOVE_PLAYER", v9, "player:s", a2);
                 v10 = jkStrings_GetUniStringWithFallback("GUI_REMOVE");
                 if ( jkGuiDialog_YesNoDialog(v10, v24) )
                 {

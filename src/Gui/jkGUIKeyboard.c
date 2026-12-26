@@ -341,7 +341,7 @@ int jkGuiKeyboard_AddControlClicked(jkGuiElement *pElement, jkGuiMenu *pMenu, in
     v7 = __wcschr(v6, '\t');
     __wcsncpy(v9, v6, v7 - v6);
     v8 = jkStrings_GetUniStringWithFallback("GUI_HIT_KEY_TO_ATTACH");
-    jk_snwprintf(jkGuiKeyboard_wstr_555E18, 0x100u, v8, v9);
+    jkStrings_Format(jkGuiKeyboard_wstr_555E18, 0x100u, "FMT_GUI_HIT_KEY_TO_ATTACH", v8, "action:s", v9);
 
     return 0;
 }
@@ -404,7 +404,7 @@ void jkGuiKeyboard_sub_4123C0(jkGuiMenu *pMenu)
             memset(v12, 0, sizeof(v12));
             _wcsncpy(v12, v2, v3);
             v6 = jkStrings_GetUniStringWithFallback("GUI_ALREADY_BOUND_Q");
-            jk_snwprintf(v13, 0x100u, v6, v12);
+            jkStrings_Format(v13, 0x100u, "FMT_GUI_ALREADY_BOUND_Q", v6, "action:s", v12);
             v7 = jkStrings_GetUniStringWithFallback("GUI_ALREADY_BOUND");
             if ( jkGuiDialog_YesNoDialog(v7, v13) )
             {

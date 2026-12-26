@@ -261,7 +261,7 @@ LABEL_1:
                     if ( v16 != 1 )
                         continue;
                     v20 = jkStrings_GetUniStringWithFallback("GUI_DEFAULT_GAME_NAME");
-                    jk_snwprintf(v34.serverName, 0x20u, v20, jkPlayer_playerShortName);
+                    jkStrings_Format(v34.serverName, 0x20u, "FMT_GUI_DEFAULT_GAME_NAME", v20, "player:s", jkPlayer_playerShortName);
                     if ( jkGuiNetHost_Show(&v34) != 1 )
                         goto LABEL_51;
                     do
@@ -544,13 +544,7 @@ void jkGuiMultiplayer_sub_413E50(int idx)
     if ( idx >= 0 )
     {
         v1 = jkStrings_GetUniStringWithFallback("GUI_LEVEL");
-        jk_snwprintf(
-            jkGuiMultiplayer_stru_556168.field_0,
-            0x80u,
-            v1,
-            jkGuiMultiplayer_aEntries[idx].serverName,
-            jkGuiMultiplayer_aEntries[idx].episodeGobName,
-            jkGuiMultiplayer_aEntries[idx].mapJklFname);
+        jkStrings_Format(jkGuiMultiplayer_stru_556168.field_0, 0x80u, "FMT_GUI_LEVEL", v1, "game:s,episode:S,level:S", jkGuiMultiplayer_aEntries[idx].serverName, jkGuiMultiplayer_aEntries[idx].episodeGobName, jkGuiMultiplayer_aEntries[idx].mapJklFname);
         stdString_snprintf(v10, 32, "RANK_%d_L", jkGuiMultiplayer_aEntries[idx].maxRank);
         v9 = jkGuiMultiplayer_aEntries[idx].maxRank;
         v8 = jkStrings_GetUniStringWithFallback(v10);
@@ -561,12 +555,13 @@ void jkGuiMultiplayer_sub_413E50(int idx)
         }
         v6 = jkGuiMultiplayer_aEntries[idx].numPlayers;
         v2 = jkStrings_GetUniStringWithFallback("GUI_NUM_PLAYERS");
-        jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, v2, v6, v7, v8, v9);
+        jkStrings_Format(jkGuiMultiplayer_stru_556168.field_100, 0x80u, "FMT_GUI_NUM_PLAYERS", v2, "players:d,max:d,rankName:s,rank:d", v6, v7, v8, v9);
         jkGui_guid_556040 = jkGuiMultiplayer_aEntries[idx].guidInstance;
         if ( (jkGuiMultiplayer_aEntries[idx].sessionFlags & SESSIONFLAG_PASSWORD) != 0 )
         {
             v3 = jkStrings_GetUniStringWithFallback("GUINET_GAMEPASSWORD");
-            __wcscat(jkGuiMultiplayer_stru_556168.field_100, v3);
+            size_t used = _wcslen(jkGuiMultiplayer_stru_556168.field_100);
+            stdString_SafeWStrCopy(jkGuiMultiplayer_stru_556168.field_100 + used, v3, 0x80u - used);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[5], &jkGuiMultiplayer_menu3, 1);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[4], &jkGuiMultiplayer_menu3, 1);
         }
@@ -578,12 +573,13 @@ void jkGuiMultiplayer_sub_413E50(int idx)
         if ( (jkGuiMultiplayer_aEntries[idx].multiModeFlags & MULTIMODEFLAG_TEAMS) != 0 )
         {
             v4 = jkStrings_GetUniStringWithFallback("GUINET_GAMETEAM");
-            __wcscat(jkGuiMultiplayer_stru_556168.field_100, v4);
+            size_t used = _wcslen(jkGuiMultiplayer_stru_556168.field_100);
+            stdString_SafeWStrCopy(jkGuiMultiplayer_stru_556168.field_100 + used, v4, 0x80u - used);
         }
         if ( (jkGuiMultiplayer_aEntries[idx].sessionFlags & SESSIONFLAG_20) != 0 )
         {
             v5 = jkStrings_GetUniStringWithFallback("GUINET_GAMECLOSED");
-            jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, v5);
+            jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, u"%s", v5);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[9], &jkGuiMultiplayer_menu3, 0);
         }
         else

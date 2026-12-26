@@ -1,4 +1,5 @@
 #include "sithMulti.h"
+#include "Main/jkStrings.h"
 
 #include "Win95/stdComm.h"
 #include "Gameplay/sithEvent.h"
@@ -77,7 +78,7 @@ int sithMulti_ProcessChat(SithMessage *pMsg)
     if ( arg1 < 0 )
         jk_snwprintf(sithMulti_chatWStrTmp, 256, u"%S", v5); // Added: char -> wchar
     else
-        jk_snwprintf(sithMulti_chatWStrTmp, 256, u"%s says '%S'", jkPlayer_playerInfos[arg1].player_name, v5); // Added: char -> wchar
+        jkStrings_Format(sithMulti_chatWStrTmp, 256, "FMT_PLAYER_CHAT", u"%s says '%S'", "player:s,message:S", jkPlayer_playerInfos[arg1].player_name, v5); // Added: char -> wchar
     sithConsole_AlertSound();
     sithConsole_PrintWString(sithMulti_chatWStrTmp); // Added: char -> wchar
     return 1;
@@ -349,62 +350,37 @@ void sithMulti_SyncScores()
 
 void sithMulti_ProcessKilledPlayer(SithPlayer *pPlayer, SithThing *pPlayerThing, SithThing *pKiller)
 {
-    flex_d_t v3; // st7
-    char16_t *v4; // eax
-    char16_t *v5; // eax
-    char16_t *v6; // eax
-    char16_t *v7; // [esp-8h] [ebp-114h]
-    char16_t *v8; // [esp-8h] [ebp-114h]
-    SithPlayer *v9; // [esp-4h] [ebp-110h]
-    SithPlayer *v10; // [esp-4h] [ebp-110h]
-    char16_t a1a[128]; // [esp+Ch] [ebp-100h] BYREF
-
+    char16_t message[128];
     ++pPlayer->numKilled;
-    if ( !pKiller || pKiller->type != SITH_THING_PLAYER )
-    {
-        v6 = sithStrTable_GetUniStringWithFallback("%s_DIED");
-        jk_snwprintf(a1a, 0x80u, v6, pPlayer);
-        sithConsole_PrintWString(a1a);
-        goto LABEL_15;
-    }
-    if ( pKiller != pPlayerThing )
-    {
-        v10 = pKiller->actorParams.pPlayer;
-        v5 = sithStrTable_GetUniStringWithFallback("%s_WAS_KILLED_BY_%s");
-        jk_snwprintf(a1a, 0x80u, v5, pPlayer, v10);
-        sithConsole_PrintWString(a1a);
+    if (!pKiller || pKiller->type != SITH_THING_PLAYER) {
+        jkStrings_Format(message, 128, "FMT_PLAYER_DIED",
+            sithStrTable_GetUniStringWithFallback("%s_DIED"), "player:s",
+            pPlayer->player_name);
+    } else if (pKiller != pPlayerThing) {
+        jkStrings_Format(message, 128, "FMT_PLAYER_KILLED",
+            sithStrTable_GetUniStringWithFallback("%s_WAS_KILLED_BY_%s"),
+            "victim:s,killer:s", pPlayer->player_name,
+            pKiller->actorParams.pPlayer->player_name);
+        sithConsole_PrintWString(message);
         ++pKiller->actorParams.pPlayer->numKills;
         sithMulti_ProcessScore();
         return;
+    } else {
+        flex_d_t roll = _frand() * 4.0;
+        unsigned int which = roll < 1.0 ? 0 : roll < 2.0 ? 1 : roll < 3.0 ? 2 : 3;
+        static const char *legacyKeys[] = {
+            "%s_COMMITTED_SUICIDE0", "%s_COMMITTED_SUICIDE1",
+            "%s_COMMITTED_SUICIDE2", "%s_COMMITTED_SUICIDE3"
+        };
+        static const char *localeKeys[] = {
+            "FMT_PLAYER_SUICIDE0", "FMT_PLAYER_SUICIDE1",
+            "FMT_PLAYER_SUICIDE2", "FMT_PLAYER_SUICIDE3"
+        };
+        jkStrings_Format(message, 128, localeKeys[which],
+            sithStrTable_GetUniStringWithFallback(legacyKeys[which]),
+            "player:s", pPlayer->player_name);
     }
-    v3 = _frand() * 4.0;
-    if ( v3 < 1.0 )
-    {
-        v9 = pPlayer;
-        v4 = sithStrTable_GetUniStringWithFallback("%s_COMMITTED_SUICIDE0");
-LABEL_11:
-        jk_snwprintf(a1a, 0x80u, v4, v9);
-        goto LABEL_12;
-    }
-    if ( v3 >= 2.0 )
-    {
-        v9 = pPlayer;
-        if ( v3 >= 3.0 )
-        {
-            v4 = sithStrTable_GetUniStringWithFallback("%s_COMMITTED_SUICIDE3");
-            goto LABEL_11;
-        }
-        v8 = sithStrTable_GetUniStringWithFallback("%s_COMMITTED_SUICIDE2");
-        jk_snwprintf(a1a, 0x80u, v8, pPlayer);
-    }
-    else
-    {
-        v7 = sithStrTable_GetUniStringWithFallback("%s_COMMITTED_SUICIDE1");
-        jk_snwprintf(a1a, 0x80u, v7, pPlayer);
-    }
-LABEL_12:
-    sithConsole_PrintWString(a1a);
-LABEL_15:
+    sithConsole_PrintWString(message);
     ++pPlayer->numSuicides;
     sithMulti_ProcessScore();
 }
@@ -595,7 +571,7 @@ int sithMulti_ProcessWelcome(SithMessage *pMsg)
         {
             sithPlayer_ShowPlayer(v1, v2);
             v8 = sithStrTable_GetUniStringWithFallback("%s_HAS_JOINED_THE_GAME");
-            jk_snwprintf(a1a, 0x80u, v8, jkPlayer_playerInfos[v1].player_name);
+            jkStrings_Format(a1a, 0x80u, "FMT_PLAYER_JOINED", v8, "player:s", jkPlayer_playerInfos[v1].player_name);
             sithConsole_PrintWString(a1a);
             jkPlayer_playerInfos[v1].msecLastCommTime = sithTime_g_msecGameTime;
             if ( sithNet_isServer )
@@ -697,7 +673,7 @@ int sithMulti_ProcessQuit(SithMessage *pMsg)
         {
             v5 = v3;
             v6 = sithStrTable_GetUniStringWithFallback("%s_HAS_LEFT_THE_GAME");
-            jk_snwprintf(a1a, 0x80u, v6, &jkPlayer_playerInfos[v5]);
+            jkStrings_Format(a1a, 0x80u, "FMT_PLAYER_LEFT", v6, "player:s", jkPlayer_playerInfos[v5].player_name);
             sithConsole_PrintWString(a1a);
             sithConsole_AlertSound();
             if ( jkPlayer_playerInfos[v5].playerNetId == sithNet_serverNetId )
@@ -753,7 +729,7 @@ int sithMulti_CheckPlayers(int32_t msecTime, SithEventParams* pParam)
                         sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v2, 1, 1);
                     }
                     v3 = sithStrTable_GetUniStringWithFallback("%s_HAS_LEFT_THE_GAME");
-                    jk_snwprintf(a1, 0x80u, v3, v1);
+                    jkStrings_Format(a1, 0x80u, "FMT_PLAYER_LEFT", v3, "player:s", v1->player_name);
                     sithConsole_PrintWString(a1);
                     sithConsole_AlertSound();
                     if ( v1->playerNetId == sithNet_serverNetId )
@@ -788,7 +764,7 @@ int sithMulti_CheckPlayers(int32_t msecTime, SithEventParams* pParam)
     {
         jkPlayer_playerInfos[0].msecLastCommTime = sithTime_g_msecGameTime;
         v6 = sithStrTable_GetUniStringWithFallback("%s_HAS_LEFT_THE_GAME");
-        jk_snwprintf(a1, 0x80u, v6, jkPlayer_playerInfos);
+        jkStrings_Format(a1, 0x80u, "FMT_PLAYER_LEFT", v6, "player:s", jkPlayer_playerInfos[0].player_name);
         sithConsole_PrintWString(a1);
         sithConsole_AlertSound();
         if ( jkPlayer_playerInfos[0].playerNetId == sithNet_serverNetId )
@@ -895,7 +871,7 @@ int sithMulti_ProcessSyncPlayers(SithMessage *pMsg)
                 if ( !v6->playerNetId && (v7 & 1) != 0 && (g_submodeFlags & 8) == 0 )
                 {
                     v12 = sithStrTable_GetUniStringWithFallback("%s_HAS_LEFT_THE_GAME");
-                    jk_snwprintf(v22, 0x80u, v12, v6);
+                    jkStrings_Format(v22, 0x80u, "FMT_PLAYER_LEFT", v12, "player:s", v6->player_name);
                     sithConsole_PrintWString(v22);
                     sithConsole_AlertSound();
                     if ( v6->playerNetId == sithNet_serverNetId )
@@ -918,7 +894,7 @@ int sithMulti_ProcessSyncPlayers(SithMessage *pMsg)
             else
             {
                 v10 = sithStrTable_GetUniStringWithFallback("%s_HAS_JOINED_THE_GAME");
-                jk_snwprintf(a1a, 0x80u, v10, v6);
+                jkStrings_Format(a1a, 0x80u, "FMT_PLAYER_JOINED", v10, "player:s", v6->player_name);
                 sithConsole_PrintWString(a1a);
 
                 v6->msecLastCommTime = sithTime_g_msecGameTime;
@@ -995,7 +971,7 @@ LABEL_10:
     if ( v3 >= 0 )
     {
         v4 = sithStrTable_GetUniStringWithFallback("%s_HAS_LEFT_THE_GAME");
-        jk_snwprintf(a1a, 0x80u, v4, &jkPlayer_playerInfos[v3]);
+        jkStrings_Format(a1a, 0x80u, "FMT_PLAYER_LEFT", v4, "player:s", jkPlayer_playerInfos[v3].player_name);
         sithConsole_PrintWString(a1a);
         sithConsole_AlertSound();
         if ( jkPlayer_playerInfos[v3].playerNetId == sithNet_serverNetId )
@@ -1540,7 +1516,7 @@ void sithMulti_RemovePlayer(int playerNum)
 {
     char16_t buf[128];
     char16_t *fmt = sithStrTable_GetUniStringWithFallback("%s_HAS_LEFT_THE_GAME");
-    jk_snwprintf(buf, 0x80, fmt, jkPlayer_playerInfos[playerNum].player_name);
+    jkStrings_Format(buf, 0x80, "FMT_PLAYER_LEFT", fmt, "player:s", jkPlayer_playerInfos[playerNum].player_name);
     sithConsole_PrintWString(buf);
     sithConsole_AlertSound();
 
@@ -1569,7 +1545,7 @@ void sithMulti_ProcessPlayerJoin(int playerNum)
 {
     char16_t buf[128];
     char16_t *fmt = sithStrTable_GetUniStringWithFallback("%s_HAS_JOINED_THE_GAME");
-    jk_snwprintf(buf, 0x80, fmt, jkPlayer_playerInfos[playerNum].player_name);
+    jkStrings_Format(buf, 0x80, "FMT_PLAYER_JOINED", fmt, "player:s", jkPlayer_playerInfos[playerNum].player_name);
     sithConsole_PrintWString(buf);
 
     jkPlayer_playerInfos[playerNum].msecLastCommTime = sithTime_g_msecGameTime;

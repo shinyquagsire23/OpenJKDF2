@@ -25,6 +25,9 @@ typedef struct jkEpisodeLoad jkEpisodeLoad;
 extern const char* jkGui_aBitmaps[35];
 
 void jkGui_InitMenu(jkGuiMenu *menu, stdBitmap *bgBitmap);
+#ifdef QOL_IMPROVEMENTS
+void jkGui_RefreshLocale(void);
+#endif
 #ifdef JKGUI_SMOL_SCREEN
 void jkGui_SmolScreenFixup(jkGuiMenu *menu, BOOL bForce);
 #endif

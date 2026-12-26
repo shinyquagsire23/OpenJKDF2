@@ -134,9 +134,9 @@ LABEL_15:
     _wcsncpy(jkGuiSaveLoad_wtextSaveName, saveName, 0xFFu);
     jkGuiSaveLoad_wtextSaveName[255] = 0;
     v10 = jkStrings_GetUniStringWithFallback("GUI_SLHEALTH");
-    jk_snwprintf(jkGuiSaveLoad_wtextHealth, 0x40u, v10, (unsigned int)(__int64)playerHealth_, (unsigned int)(__int64)playerMaxHealth_);
+    jkStrings_Format(jkGuiSaveLoad_wtextHealth, 0x40u, "FMT_GUI_SLHEALTH", v10, "health:u,max:u", (unsigned int)(__int64)playerHealth_, (unsigned int)(__int64)playerMaxHealth_);
     v11 = jkStrings_GetUniStringWithFallback("GUI_SLSHIELDS");
-    jk_snwprintf(jkGuiSaveLoad_wtextShields, 0x40u, v11, (unsigned int)(__int64)shieldsAmt_);
+    jkStrings_Format(jkGuiSaveLoad_wtextShields, 0x40u, "FMT_GUI_SLSHIELDS", v11, "shields:u", (unsigned int)(__int64)shieldsAmt_);
     if ( bRedraw )
     {
         jkGuiRend_UpdateAndDrawClickable(&jkGuiSaveLoad_aElements[13], &jkGuiSaveLoad_menu, 1);

@@ -18,6 +18,7 @@
 #include "Main/Main.h"
 #include "Main/jkMain.h"
 #include "Main/jkStrings.h"
+#include "Gui/jkGUI.h"
 #include "Main/jkQuakeConsole.h"
 #include "stdPlatform.h"
 #include "wprintf.h"
@@ -39,6 +40,20 @@ int jkDev_bInstadeath = 0;
 void jkDev_DrawEntriesGPU();
 void jkDev_BlitLogToScreenGPU();
 void jkDev_RenderQuakeConsole();
+#ifdef QOL_IMPROVEMENTS
+static int jkDev_CmdPoodoo(stdDebugConsoleCmd *pCmd, const char *pArgStr)
+{
+    (void)pCmd; (void)pArgStr;
+    if (sithNet_isMulti || Main_bMotsCompat || Main_bDroidWorks || Main_bDedicatedServer || !sithWorld_g_pCurrentWorld || !sithWorld_g_pCurrentWorld->pLocalPlayer) return 1;
+    if (!jkStrings_LocaleSave("huttese")) {
+        jkDev_PrintUniString(jkStrings_GetUniStringWithFallback("GUIEXT_LOCALE_FAILED"));
+        return 1;
+    }
+    jkGui_RefreshLocale();
+    jkDev_PrintUniString(jkStrings_GetUniStringWithFallback("GUIEXT_LOCALE_SAVED"));
+    return 1;
+}
+#endif
 
 // MOTS altered
 void jkDev_Startup()
@@ -117,6 +132,7 @@ void jkDev_Startup()
     jkDev_RegisterCmd(jkDev_CmdFullbright, "fullbright", "Fullbright", 0);
     jkDev_RegisterCmd(jkDev_CmdUnlimited, "unlimited", "Unlimited Resources", 0);
     jkDev_RegisterCmd(jkDev_Custom_CmdJumpNextCheckpoint, "checkmate", "", 0);
+    jkDev_RegisterCmd(jkDev_CmdPoodoo, "poodoo", "", 0);
 #endif
 
     jkDev_bInitted = 1;

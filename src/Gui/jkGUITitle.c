@@ -136,7 +136,7 @@ char16_t* jkGuiTitle_quicksave_related_func1(stdStrTable *strTable, char *jkl_fn
 
     // Added: Allow openjkdf2_i8n.uni to override everything
 #ifdef QOL_IMPROVEMENTS
-    retval = stdStrTable_GetValue(&jkStrings_tableExtOver, key);
+    retval = jkStrings_GetOverride(key);
     if ( !retval )
 #endif
 
@@ -163,7 +163,7 @@ char16_t* jkGuiTitle_quicksave_related_func1(stdStrTable *strTable, char *jkl_fn
 
         // Added: Allow openjkdf2_i8n.uni to override everything
 #ifdef QOL_IMPROVEMENTS
-        pTextStr = stdStrTable_GetValue(&jkStrings_tableExtOver, key);
+        pTextStr = jkStrings_GetOverride(tmp);
         if ( !pTextStr )
 #endif
 

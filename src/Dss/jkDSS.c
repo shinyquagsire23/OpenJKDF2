@@ -1083,7 +1083,7 @@ int jkDSS_ProcessJKPrintUniString(SithMessage *msg)
     char16_t* v1 = NULL;
 // Added: Allow openjkdf2_i8n.uni to override everything
 #ifdef QOL_IMPROVEMENTS
-    v1 = stdStrTable_GetValue(&jkStrings_tableExtOver, key);
+    v1 = jkStrings_GetOverride(key);
     if ( !v1 )
 #endif
 
