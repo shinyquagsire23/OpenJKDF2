@@ -27,6 +27,17 @@
 static sithCog* sithCogExec_forceJumpCog = NULL;
 static SithThing* sithCogExec_forceJumpPlayer = NULL;
 
+// Added: retail rounds DOWN when the COG VM turns a flex into an integer. All 13
+// such conversions in JK.EXE's sithCogExec (PopInt, the integer operators via
+// PopInt, and the ten typed pops) load the FPU control word stdStartup keeps at
+// 0x860802, round toward negative infinity, before fistp. A C cast rounds toward
+// zero, so negative fractions differed: -0.5 | 0 was 0 here and is -1 in retail,
+// and -0.5 as a thing index named thing 0 instead of none.
+static int32_t sithCogExec_FlexToInt(cog_flex_t val)
+{
+    return (int32_t)floor((flex64_t)val);
+}
+
 // MOTS added
 int32_t sithCogExec_009d39b0 = 0;
 sithCog* sithCogExec_pIdkMotsCtx = NULL;
@@ -476,7 +487,7 @@ int32_t sithCogExec_PopInt(sithCog *pCog)
     if ( tmp.type == SITHCOG_VALUE_INT )
         return tmp.data[0];
     if ( tmp.type == SITHCOG_VALUE_FLOAT )
-        return (int)tmp.dataAsFloat[0]; // FLEXTODO
+        return sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
 #ifdef COG_COMPRESS_VAR_SIZE
     if ( tmp.type == SITHCOG_VALUE_VECTOR )
     {
@@ -565,7 +576,7 @@ sithCog* sithCogExec_PopCog(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -617,7 +628,7 @@ SithThing* sithCogExec_PopThing(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -668,7 +679,7 @@ SithThing* sithCogExec_PopTemplate(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -717,7 +728,7 @@ sithSound* sithCogExec_PopSound(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -772,7 +783,7 @@ SithSector* sithCogExec_PopSector(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -821,7 +832,7 @@ SithSurface* sithCogExec_PopSurface(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -871,7 +882,7 @@ rdMaterial* sithCogExec_PopMaterial(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -926,7 +937,7 @@ rdModel3* sithCogExec_PopModel3(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -981,7 +992,7 @@ rdKeyframe* sithCogExec_PopKeyframe(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
@@ -1034,7 +1045,7 @@ SithAIClass* sithCogExec_PopAIClass(sithCog *pCog)
     }
     else if ( tmp.type == SITHCOG_VALUE_FLOAT )
     {
-        idx = (int)(flex64_t)tmp.dataAsFloat[0]; // FLEXTODO
+        idx = sithCogExec_FlexToInt(tmp.dataAsFloat[0]); // FLEXTODO: rounds down, as retail
     }
 #ifdef COG_COMPRESS_VAR_SIZE
     else if ( tmp.type == SITHCOG_VALUE_VECTOR )
