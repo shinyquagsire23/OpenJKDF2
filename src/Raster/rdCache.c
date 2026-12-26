@@ -264,6 +264,18 @@ void rdCache_Flush()
     rdCache_Reset();
 }
 
+/* The two clamps in the hardware lighting loop first saturate the channel,
+ * then apply the ambient floor. Keep both comparisons in the original order
+ * even when ambient is outside [0, 1]. No change to software shading. */
+static inline flex_t rdCache_LightChannel(flex_t light, flex_t ambient)
+{
+    if (light < 0.0f)
+        light = 0.0f;
+    else if (light > 1.0f)
+        light = 1.0f;
+    return light < ambient ? ambient : light;
+}
+
 int rdCache_SendFaceListToHardware()
 {
     int v0; // ecx
@@ -284,7 +296,6 @@ int rdCache_SendFaceListToHardware()
     flex_t *vert_lights_iter; // ecx
     int vert_lights_iter_cnt; // edx
     flex_d_t v21; // st7
-    flex_d_t v22; // st7
     flex_d_t v23; // st7
     flex_d_t v24; // st7
     flex_d_t v25; // st7
@@ -753,9 +764,9 @@ int rdCache_SendFaceListToHardware()
                     vert_lights_iter_cnt = active_6c->numVertices;
                     do
                     {
-                        *iterRedIntense = stdMath_Clamp(stdMath_Clamp(*iterRedIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0) * 255.0;
-                        *iterGreenIntense = stdMath_Clamp(stdMath_Clamp(*iterGreenIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0) * 255.0;
-                        *iterBlueIntense = stdMath_Clamp(stdMath_Clamp(*iterBlueIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0) * 255.0;
+                        *iterRedIntense = rdCache_LightChannel(*iterRedIntense + active_6c->extralight, v148) * 255.0;
+                        *iterGreenIntense = rdCache_LightChannel(*iterGreenIntense + active_6c->extralight, v148) * 255.0;
+                        *iterBlueIntense = rdCache_LightChannel(*iterBlueIntense + active_6c->extralight, v148) * 255.0;
 
                         ++iterRedIntense;
                         ++iterGreenIntense;
@@ -773,8 +784,7 @@ int rdCache_SendFaceListToHardware()
                     {
                         v21 = *vert_lights_iter + active_6c->extralight;
 
-                        v22 = stdMath_Clamp(v21, 0.0, 1.0);
-                        v23 = stdMath_Clamp(v22, v148, 1.0);
+                        v23 = rdCache_LightChannel(v21, v148);
 
                         *vert_lights_iter = v23 * 255.0;
                         ++vert_lights_iter;
@@ -1116,14 +1126,14 @@ solid_tri:
                 v71 = active_6c->numVertices;
                 do
                 {
-                    v73 = stdMath_Clamp(stdMath_Clamp(*iterRedIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0);
+                    v73 = rdCache_LightChannel(*iterRedIntense + active_6c->extralight, v148);
                     // Added: keep RGB channels normalized (0..1) until byte encoding
                     *iterRedIntense = v73;
 
-                    v73 = stdMath_Clamp(stdMath_Clamp(*iterGreenIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0);
+                    v73 = rdCache_LightChannel(*iterGreenIntense + active_6c->extralight, v148);
                     *iterGreenIntense = v73;
 
-                    v73 = stdMath_Clamp(stdMath_Clamp(*iterBlueIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0);
+                    v73 = rdCache_LightChannel(*iterBlueIntense + active_6c->extralight, v148);
                     *iterBlueIntense = v73;
 
                     ++iterRedIntense;
@@ -1142,7 +1152,7 @@ solid_tri:
                 {
                     v72 = *v70 + active_6c->extralight;
 
-                    v73 = stdMath_Clamp(stdMath_Clamp(v72, 0.0, 1.0), v148, 1.0);
+                    v73 = rdCache_LightChannel(v72, v148);
 
                     *v70 = v73 * 63.0;
                     ++v70;
