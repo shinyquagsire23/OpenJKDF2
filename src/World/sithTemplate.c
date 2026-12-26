@@ -62,14 +62,19 @@ int sithTemplate_AllocWorldTemplates(SithWorld *pWorld, unsigned int size)
 
 SithThing* sithTemplate_GetTemplateByIndex(int idx)
 {
+    // Zero keeps its level-world meaning. The first parsed static template
+    // has the distinct wire index 0x8000; 0xffff means no template.
+    if (idx <= 0 || idx == 0xffff)
+        return NULL;
+
     SithWorld* world = sithWorld_g_pCurrentWorld;
     if ( idx & 0x8000 )
     {
         world = sithWorld_g_pStaticWorld;
-        idx &= ~0x8000; // ?
+        idx &= ~0x8000;
     }
     
-    if ( world && idx > 0 && idx < world->numThingTemplates ) // original doesn't check world, but Cog does?
+    if ( world && idx < world->numThingTemplates )
     {
         return &world->aThingTemplates[idx];
     }
