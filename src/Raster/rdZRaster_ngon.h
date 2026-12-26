@@ -124,15 +124,17 @@ static void RDZ_NAME(const rdZVertex* pVerts, int numVerts, const rdZRasterState
             {
 #if RDZ_SOLID
                 uint8_t texel = (uint8_t)st->solidColor;
-#elif RDZ_AFFINE
+#else
+#if RDZ_AFFINE
                 int u = ((int)uu >> mip) & (int)uMask;
                 int v = ((int)vv >> mip) & (int)vMask;
-                uint8_t texel = pTexels[v * mipStride + u];
 #else
                 flex_t w = 1.0f / oow;
                 int u = ((int)(uow * w) >> mip) & (int)uMask;
                 int v = ((int)(vow * w) >> mip) & (int)vMask;
-                uint8_t texel = pTexels[v * mipStride + u];
+#endif
+                uint8_t texel = rdZRaster565_Texel(st->colors565,
+                    pTexels + (size_t)v * mipStride, u, st->colorKey);
 #endif
 #if RDZ_MASKED
                 if (texel != 0)

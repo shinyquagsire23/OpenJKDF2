@@ -8,11 +8,16 @@
 #ifdef RDRASTER_SOFTWARE_RENDERER
 
 #include <math.h>
+#include "rdZRaster565.h"
 
 // Depth buffer holding 1/w (nearer = larger); sized to the canvas, cleared each frame.
 static float* rdZRaster_pZBuffer;
 static int    rdZRaster_zbWidth;
 static int    rdZRaster_zbHeight;
+
+// Added: cache RGB565 source colors for the indexed rasterizer only.
+static rdZRaster565 rdZRaster_colors565;
+static int rdZRaster_checkPalette = 1;
 
 // Shading axes for the DrawNGon template (RDZ_SHADE).
 #define RDZ_FLAT    0   // no light table (full bright)
@@ -62,6 +67,7 @@ static void rdZRaster_SizeAndClear(tVBuffer* pVBuffer)
 // path, not via std3D_ClearZBuffer, so that hook alone never fires here.)
 void rdZRaster_BeginFrame(tVBuffer* pVBuffer)
 {
+    rdZRaster_checkPalette = 1;
     rdZRaster_SizeAndClear(pVBuffer);
 }
 
@@ -104,6 +110,8 @@ typedef struct rdZRasterState
     const uint8_t* pLightBase;   // colormap light table, or NULL for raw texels
     const uint8_t* pTransTable;  // colormap transparency LUT (translucent variants)
     int mip, mipW, mipH, mipStride;
+    rdZRaster565* colors565;
+    uint32_t colorKey;
     int solidColor;              // flat fill color (solid variants)
 } rdZRasterState;
 
@@ -484,6 +492,7 @@ void rdZRaster_DrawFace(rdProcEntry* pProcEntry)
     const uint8_t* pTexels = NULL;
     tVBuffer* pMip = NULL;
     int lockedMip = 0;
+    rdZRaster565* colors565 = NULL;
     int mip = 0, mipW = 0, mipH = 0, mipStride = 0;
 
     if (geometryMode == RD_GEOMETRY_SOLID || (pTexinfo->header.texture_type & 8) == 0 || pTexture == NULL)
@@ -524,7 +533,26 @@ void rdZRaster_DrawFace(rdProcEntry* pProcEntry)
         if (pMip == NULL)
             return;
 
-        // Lock the mip on desktop to expose its 8bpp texels (persistent on TWL/DC).
+        // Added: the MAT carries the channel masks. The allocated mip stores only
+        // the pixel depth reliably. Leave other formats on their existing path.
+#ifndef RDMATERIAL_MINIMIZE_STRUCTS
+        const rdTexFormat* fmt = &pMaterial->texFormat;
+        if (fmt->is16bit && fmt->bpp == 16 && pMip->format.format.bpp == 16
+            && fmt->r_bits == 5 && fmt->g_bits == 6 && fmt->b_bits == 5
+            && fmt->r_shift == 11 && fmt->g_shift == 5 && fmt->b_shift == 0)
+        {
+            if (pMip->format.width <= 0 || pMip->format.height <= 0
+                || (uint32_t)pMip->format.width > pMip->format.rowSize / 2u)
+                return;
+            colors565 = &rdZRaster_colors565;
+            if (rdZRaster_checkPalette)
+            {
+                rdZRaster565_SetPalette(colors565, stdDisplay_masterPalette);
+                rdZRaster_checkPalette = 0;
+            }
+        }
+#endif
+        // Lock the mip on desktop to expose its texels (persistent on TWL/DC).
         pTexels = (const uint8_t*)pMip->surface_lock_alloc;
         if (pTexels == NULL)
         {
@@ -624,6 +652,8 @@ void rdZRaster_DrawFace(rdProcEntry* pProcEntry)
 
     rdZRasterState st;
     st.pTexels = pTexels;
+    st.colors565 = colors565;
+    st.colorKey = (colors565 && masked) ? pTexture->color_transparent : 0x10000u;
     st.pLightBase = pLightBase;
     st.pTransTable = pTransTable;
     st.mip = mip;
