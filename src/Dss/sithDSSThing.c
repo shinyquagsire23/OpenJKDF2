@@ -1151,6 +1151,58 @@ int sithDSSThing_ProcessFullDescription(SithMessage *pMsg)
         default:
             break;
     }
+
+    // Added: FullDescription ends with the instance's movement data. Use its
+    // size to restore level and ParseArg overrides without changing the format.
+    size_t offset = _readingPacket - (intptr_t)pMsg->pktData;
+    if ( offset > pMsg->netMsg.msg_size || pMsg->netMsg.msg_size > sizeof(pMsg->pktData) )
+        return 0;
+
+    size_t remaining = pMsg->netMsg.msg_size - offset;
+    size_t physicsSize = sizeof(uint32_t) + 2 * sizeof(rdVector3);
+    size_t pathSize = 6 * sizeof(int16_t) + 4 * sizeof(flex32_t)
+                    + 4 * sizeof(rdVector3) + sizeof(rdMatrix34);
+#ifdef TARGET_RETRO_HOMEBREW
+    // NETMSG aligns the physics flags and the first vector after the path flags.
+    physicsSize += (-offset) & 3;
+    pathSize += (-(offset + sizeof(int16_t))) & 3;
+#endif
+
+    uint32_t moveType = SITH_MT_NONE;
+    if ( remaining == physicsSize )
+        moveType = SITH_MT_PHYSICS;
+    else if ( remaining >= pathSize )
+    {
+        // The last short before the frame pairs is the frame count.
+        int16_t frames;
+        _memcpy(&frames, (uint8_t*)pMsg->pktData + offset + pathSize - sizeof(frames), sizeof(frames));
+        if ( frames > 0 )
+        {
+#ifdef TARGET_RETRO_HOMEBREW
+            pathSize += (-(offset + pathSize)) & 3;
+#endif
+            pathSize += frames * 2 * sizeof(rdVector3);
+        }
+        if ( remaining != pathSize )
+            return 0;
+        moveType = SITH_MT_PATH;
+    }
+    else if ( remaining )
+        return 0;
+
+    // Added: SetThingBasedOn copied the template's path frames. Physics
+    // and path share a union, so discard the old member before switching.
+    if ( moveType != thing->moveType )
+    {
+        if ( thing->moveType == SITH_MT_PATH && thing->trackParams.aFrames )
+            SITH_FREE(thing->trackParams.aFrames);
+        if ( moveType == SITH_MT_PATH )
+            stdPlatform_Memset32(&thing->trackParams, 0, sizeof(thing->trackParams));
+        else
+            stdPlatform_Memset32(&thing->physicsParams, 0, sizeof(thing->physicsParams));
+        thing->moveType = moveType;
+    }
+
     if ( thing->moveType == SITH_MT_PHYSICS )
     {
         thing->physicsParams.flags = NETMSG_POPU32();
