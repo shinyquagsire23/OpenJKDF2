@@ -2493,7 +2493,9 @@ void jkGuiRend_ResetMouseLatestMs()
 void jkGuiRend_InvalidateGdi()
 {
     jkGuiRend_bNeedPaint = 1;
+#ifndef SDL2_RENDER
     jk_InvalidateRect(stdGdi_GetHwnd(), 0, 1);
+#endif
 }
 
 int jkGuiRend_SliderEventHandler(jkGuiElement *element, jkGuiMenu *menu, int32_t eventType, int32_t eventParam)
