@@ -643,6 +643,44 @@ LABEL_7:
     }
 }
 
+#ifdef QOL_IMPROVEMENTS
+// Added: MotS uses the opposite sign for strafe input. For older files
+// without a game tag, only recognize the original four keyboard defaults.
+static void sithControl_RestoreStrafeDirection(int savedMots)
+{
+    stdControlKeyInfo* slide = &sithControl_aInputFuncToKeyinfo[INPUT_FUNC_SLIDE];
+    if (savedMots < 0)
+    {
+        const int keys[] = {DIK_A, DIK_D, DIK_NUMPAD1, DIK_NUMPAD3};
+        unsigned int key = 0;
+        for (unsigned int i = 0; i < slide->numEntries; i++)
+        {
+            stdControlKeyInfoEntry* entry = &slide->aEntries[i];
+            if (!(entry->flags & INPUT_MAPPING_FLAG_DXKEY))
+                continue;
+            if (key >= 4 || entry->dxKeyNum != keys[key])
+                return;
+            int reversed = (key & 1) != !!Main_bMotsCompat;
+            int expected = INPUT_MAPPING_FLAG_DXKEY | (reversed ? INPUT_MAPPING_FLAG_AXIS_REVERSED : 0);
+            if (entry->flags != expected || entry->binaryAxisVal != 0.0)
+                return;
+            key++;
+        }
+        if (key != 4)
+            return;
+    }
+    else if (savedMots == !!Main_bMotsCompat)
+        return;
+
+    for (unsigned int i = 0; i < slide->numEntries; i++)
+    {
+        stdControlKeyInfoEntry* entry = &slide->aEntries[i];
+        if (savedMots >= 0 || (entry->flags & INPUT_MAPPING_FLAG_DXKEY))
+            entry->flags ^= INPUT_MAPPING_FLAG_AXIS_REVERSED;
+    }
+}
+#endif
+
 int sithControl_ReadConf()
 {
     unsigned int v0; // eax
@@ -676,6 +714,19 @@ int sithControl_ReadConf()
     {
         return 0;
     }
+#ifdef QOL_IMPROVEMENTS
+    // Added: remember the sign convention used by this profile or preset.
+    int savedMots = -1;
+    for (unsigned int i = 1; i < stdConffile_g_entry.numArgs; i++)
+    {
+        if (!_strcmp(stdConffile_g_entry.aArgs[i].key, "strafe"))
+        {
+            const char* game = stdConffile_g_entry.aArgs[i].value;
+            if (!_strcmp(game, "jk") || !_strcmp(game, "mots"))
+                savedMots = !_strcmp(game, "mots");
+        }
+    }
+#endif
     while ( stdConffile_ReadArgs() )
     {
         if ( !_strcmp(stdConffile_g_entry.aArgs[0].key, "end.") )
@@ -767,6 +818,9 @@ LABEL_30:
             }
         }
     }
+#ifdef QOL_IMPROVEMENTS
+    sithControl_RestoreStrafeDirection(savedMots);
+#endif
     sithControl_FixNumpadTurn(); // Added
 #ifdef QOL_IMPROVEMENTS
     // Added: bind F10 to quickload for existing profiles if unbound and F10 is free
@@ -801,7 +855,12 @@ int sithControl_WriteConf()
     stdControlKeyInfo *v1; // edi
     stdControlKeyInfoEntry* v3; // esi
 
+#ifdef QOL_IMPROVEMENTS
+    // Added: older readers only use the first token on the flags line.
+    if (!stdConffile_Printf("flags=%x strafe=%s\n", sithWeapon_controlOptions, Main_bMotsCompat ? "mots" : "jk"))
+#else
     if (!stdConffile_Printf("flags=%x\n", sithWeapon_controlOptions))
+#endif
         return 0;
 
     v1 = sithControl_aInputFuncToKeyinfo;
