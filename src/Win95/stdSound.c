@@ -417,6 +417,13 @@ int stdSound_BufferUnlock(stdSound_buffer_t* sound, void* buffer, int bufferRead
     return 1;
 }
 
+// Added: keep the requested volume on the buffer. Apply the current
+// SFX level once, including when a cached sound gets a new source.
+static void stdSound_ApplyGain(stdSound_buffer_t* sound)
+{
+    alSourcef(sound->source, AL_GAIN, sound->vol * stdSound_fMenuVolume);
+}
+
 int stdSound_BufferPlay(stdSound_buffer_t* buf, int loop)
 {
     ALint source_type;
@@ -447,15 +454,13 @@ int stdSound_BufferPlay(stdSound_buffer_t* buf, int loop)
         }
 	    
 	    //printf("%u %u\n", buf->source, buf->buffer);
-
-        stdSound_BufferSetVolume(buf, buf->vol);
 	}
 
+    stdSound_ApplyGain(buf);
     alGetSourcei(buf->source, AL_SOURCE_TYPE, &source_type);
     if (source_type != AL_STREAMING) {
         alSourcei(buf->source, AL_BUFFER, buf->buffer);
         alSourcei(buf->source, AL_LOOPING, loop ? AL_TRUE : AL_FALSE);
-        alSourcef(buf->source, AL_GAIN, buf->vol);
     }
     else {
         alSourcei(buf->source, AL_BUFFER, 0);
@@ -493,10 +498,9 @@ int stdSound_BufferQueueAfterAnother(stdSound_buffer_t* bufPrev, stdSound_buffer
             if (bufPrev->pan != 0.0f)
                 stdSound_ApplyPan(bufPrev);
         }
-        
-        stdSound_BufferSetVolume(bufPrev, bufPrev->vol);
     }
 
+    stdSound_ApplyGain(bufPrev);
     alGetSourcei(bufPrev->source, AL_SOURCE_TYPE, &source_type);
     if (source_type == AL_STATIC)
     {
@@ -724,11 +728,11 @@ void stdSound_BufferSetVolume(stdSound_buffer_t* sound, flex_t vol)
 #endif
     if (!sound) return;
     
-    sound->vol = vol * stdSound_fMenuVolume;
+    sound->vol = vol;
     if (!sound->source)
         return;
 
-    alSourcef(sound->source, AL_GAIN, sound->vol);
+    stdSound_ApplyGain(sound);
     
     if (vol == 0.0)
     {
@@ -821,8 +825,8 @@ int stdSound_IsPlaying(stdSound_buffer_t* pSoundBuf, rdVector3 *pos)
     if (!pSoundBuf->source)
         return 0;
     
-    // Added
-    if (pSoundBuf->vol == 0.0)
+    // Altered: the stored volume no longer includes the SFX slider.
+    if (pSoundBuf->vol == 0.0 || stdSound_fMenuVolume == 0.0)
         return 0;
 
 #ifdef OPENJKDF2_ENABLE_CAPTURE

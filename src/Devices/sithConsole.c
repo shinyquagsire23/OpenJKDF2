@@ -325,8 +325,12 @@ void sithConsole_AlertSound()
     if ( sithConsole_alertSound )
     {
 #ifdef QOL_IMPROVEMENTS
-        // Original game did not respect SFX volume for this
+#ifdef STDSOUND_OPENAL
+        // Altered: OpenAL applies the SFX slider when it plays this buffer.
+        stdSound_BufferSetVolume(sithConsole_alertSound, 1.0f);
+#else
         stdSound_BufferSetVolume(sithConsole_alertSound, jkGuiSound_sfxVolume);
+#endif
 #endif
         stdSound_BufferReset(sithConsole_alertSound);
         stdSound_BufferPlay(sithConsole_alertSound, 0);
