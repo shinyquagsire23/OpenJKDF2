@@ -655,6 +655,7 @@ void Main_Shutdown()
     }
     
     jkPlayer_ResetVars(); // Added
+    jkPlayer_ResetModGraphicsSettings();
 
     stdHttp_Shutdown(); // Added
 

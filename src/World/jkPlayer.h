@@ -78,6 +78,7 @@ enum JKFLAG
 
 void jkPlayer_StartupVars();
 void jkPlayer_ResetVars();
+void jkPlayer_ResetModGraphicsSettings(void);
 
 int jkPlayer_LoadAutosave();
 int jkPlayer_LoadSave(char *path);

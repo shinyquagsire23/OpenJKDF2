@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "jkPlayer.h"
 
 #ifdef TARGET_DREAMCAST
@@ -87,6 +88,7 @@ int jkPlayer_setCrosshairOnLightsaber = 1;
 int jkPlayer_setCrosshairOnFist = 1;
 int jkPlayer_bDisableWeaponWaggle = 0;
 int jkPlayer_bHasLoadedSettingsOnce = 0;
+static int jkPlayer_bModGraphicsInitialized = 0;
 int jkPlayer_bEnableEmissiveTextures = 1;
 int jkPlayer_bEnableClassicLighting = 0;
 #endif
@@ -235,6 +237,13 @@ void jkPlayer_StartupVars()
 
 #ifdef FIXED_TIMESTEP_PHYS
     sithCvar_RegisterBool("g_bJankyPhysics",             0,                         &jkPlayer_bJankyPhysics,            CVARFLAG_LOCAL);
+#endif
+}
+
+void jkPlayer_ResetModGraphicsSettings(void)
+{
+#ifdef QOL_IMPROVEMENTS
+    jkPlayer_bModGraphicsInitialized = 0;
 #endif
 }
 
@@ -734,6 +743,73 @@ void jkPlayer_ParseLegacyExt()
 }
 #endif
 
+#ifdef QOL_IMPROVEMENTS
+// Apply mod graphics preferences once per engine session.
+static void jkPlayer_ApplyModGraphicsSettings(
+    const char* playerPath, const char* cvarPath)
+{
+    if (jkPlayer_bModGraphicsInitialized)
+        return;
+
+    jkPlayer_bModGraphicsInitialized = 1;
+
+    const char* keys[] = {
+        "bEnableJkgm",
+        "enablebloom"
+    };
+
+    const char* cvarNames[] = {
+        "r_bEnableJkgm",
+        "r_enableBloom"
+    };
+
+    int* settings[] = {
+        &jkPlayer_bEnableJkgm,
+        &jkPlayer_enableBloom
+    };
+
+    // Negative values indicate absent or invalid overrides.
+    int values[] = {-1, -1};
+
+    if (!stdJSON_ReadResourceBools(
+            "graphics.json", keys, values, 2))
+        return;
+
+    for (int i = 0; i < 2; i++) {
+        if (values[i] < 0)
+            continue;
+
+        if (*settings[i] != values[i]) {
+            fprintf(stderr,
+                "Graphics override: %s %d -> %d\n",
+                keys[i], *settings[i], values[i]);
+        }
+
+        *settings[i] = values[i];
+
+        if (!stdJSON_SaveBool(
+                playerPath, keys[i], values[i])) {
+            fprintf(stderr,
+                "WARN: Failed to save graphics override: %s\n",
+                keys[i]);
+        }
+
+        tSithCvar* cvar = sithCvar_Find(cvarNames[i]);
+
+        if (cvar) {
+            sithCvar_UpdateValInternal(cvar);
+
+            if (!stdJSON_SaveBool(
+                    cvarPath, cvar->pName, values[i])) {
+                fprintf(stderr,
+                    "WARN: Failed to save graphics CVar: %s\n",
+                    cvarNames[i]);
+            }
+        }
+    }
+}
+#endif
+
 int jkPlayer_ReadConf(char16_t *name)
 {
     char *v4; // edi
@@ -857,6 +933,9 @@ int jkPlayer_ReadConf(char16_t *name)
 #ifdef QOL_IMPROVEMENTS
         sithCvar_LoadLocals(ext_fpath_cvars);
 
+        jkPlayer_ApplyModGraphicsSettings(
+            ext_fpath, ext_fpath_cvars);
+
         if (jkPlayer_fov < FOV_MIN)
             jkPlayer_fov = FOV_MIN;
         if (jkPlayer_fov > FOV_MAX)
@@ -869,7 +948,7 @@ int jkPlayer_ReadConf(char16_t *name)
 
         jkPlayer_bHasLoadedSettingsOnce = 1;
 #endif
-        
+
         stdConffile_Close();
         return 1;
     }

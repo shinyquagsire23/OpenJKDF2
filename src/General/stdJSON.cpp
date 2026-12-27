@@ -29,6 +29,9 @@ namespace std {
 #include <codecvt> 
 #include "jk.h"
 #include "stdPlatform.h"
+extern "C" {
+#include "Main/jkRes.h"
+}
 
 namespace fs = std::filesystem;
 
@@ -156,6 +159,83 @@ static int stdJSON_WriteToFile(const char* pFpath, nlohmann::json& json_file)
         return 0;
     }
     return 1;
+}
+
+int stdJSON_ReadResourceBools(const char* pFpath,
+                             const char* const* pKeys,
+                             int* pValues, int count)
+{
+    if (!pFpath || !pKeys || !pValues || count <= 0)
+        return 0;
+
+    stdFile_t file = jkRes_FileOpen(pFpath, "rb");
+    if (!file)
+        return 0;
+
+    // Resource configuration files should be small.
+    const size_t maxSize = 64 * 1024;
+    std::vector<char> data;
+    char buffer[4096];
+
+    for (;;) {
+        size_t bytesRead = jkRes_FileRead(
+            file, buffer, sizeof(buffer));
+
+        if (bytesRead == 0)
+            break;
+
+        if (bytesRead > sizeof(buffer) ||
+            bytesRead > maxSize - data.size()) {
+            jkRes_FileClose(file);
+            fprintf(stderr,
+                "WARN: Invalid resource JSON size: %s\n",
+                pFpath);
+            return 0;
+        }
+
+        data.insert(data.end(), buffer, buffer + bytesRead);
+    }
+
+    jkRes_FileClose(file);
+
+    if (data.empty()) {
+        fprintf(stderr,
+            "WARN: Empty resource JSON: %s\n", pFpath);
+        return 0;
+    }
+
+    auto json = nlohmann::json::parse(
+        data.begin(), data.end(), nullptr, false);
+
+    if (json.is_discarded() || !json.is_object()) {
+        fprintf(stderr,
+            "WARN: Invalid resource JSON: %s\n", pFpath);
+        return 0;
+    }
+
+    int applied = 0;
+
+    for (int i = 0; i < count; i++) {
+        if (!pKeys[i])
+            continue;
+
+        auto it = json.find(pKeys[i]);
+
+        if (it == json.end())
+            continue;
+
+        if (!it->is_boolean()) {
+            fprintf(stderr,
+                "WARN: Invalid boolean %s in %s\n",
+                pKeys[i], pFpath);
+            continue;
+        }
+
+        pValues[i] = it->get<bool>() ? 1 : 0;
+        applied++;
+    }
+
+    return applied;
 }
 
 int stdJSON_SaveInt(const char* pFpath, const char* pKey, int val)

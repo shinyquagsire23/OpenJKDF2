@@ -9,6 +9,11 @@ extern "C" {
 
 typedef void (*stdJSONCallback_t)(const char* pKey, const char* pVal, void *pCtx);
 
+// Read boolean settings from a resource JSON file without modifying it.
+int stdJSON_ReadResourceBools(const char* pFpath,
+                             const char* const* pKeys,
+                             int* pValues, int count);
+
 int stdJSON_SaveInt(const char* pFpath, const char* pKey, int val);
 int stdJSON_SaveFloat(const char* pFpath, const char* pKey, flex_t val);
 int stdJSON_GetInt(const char* pFpath, const char* pKey, int valDefault);
