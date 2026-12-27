@@ -775,7 +775,7 @@ void stdSound_SetPosition(stdSound_buffer_t* pSoundBuf, rdVector3 *pos)
     if (!pSoundBuf || !pos) return;
 
     stdSound_DS3DToAL(pSoundBuf->pos, pos);
-    // BufferPlay needs the world position even when the source is created later.
+    // Altered: retain the initial position before BufferPlay creates the source.
     pSoundBuf->bHasPos = 1;
 
     if (!pSoundBuf->source)
@@ -796,6 +796,7 @@ void stdSound_SetVelocity(stdSound_buffer_t* pSoundBuf, rdVector3 *vel)
     if (!pSoundBuf || !vel) return;
 
     stdSound_DS3DToAL(pSoundBuf->vel, vel);
+    // Altered: retain the initial velocity for the same first playback.
     pSoundBuf->bHasVel = 1;
 
     if (!pSoundBuf->source)
