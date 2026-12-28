@@ -448,7 +448,10 @@ int stdSound_BufferPlay(stdSound_buffer_t* buf, int loop)
 	    
 	    //printf("%u %u\n", buf->source, buf->buffer);
 
-        stdSound_BufferSetVolume(buf, buf->vol);
+        if (buf->bMusic)
+            stdSound_BufferRefreshMusicVolume(buf);
+        else
+            stdSound_BufferSetVolume(buf, buf->vol);
 	}
 
     alGetSourcei(buf->source, AL_SOURCE_TYPE, &source_type);
@@ -494,7 +497,10 @@ int stdSound_BufferQueueAfterAnother(stdSound_buffer_t* bufPrev, stdSound_buffer
                 stdSound_ApplyPan(bufPrev);
         }
         
-        stdSound_BufferSetVolume(bufPrev, bufPrev->vol);
+        if (bufPrev->bMusic)
+            stdSound_BufferRefreshMusicVolume(bufPrev);
+        else
+            stdSound_BufferSetVolume(bufPrev, bufPrev->vol);
     }
 
     alGetSourcei(bufPrev->source, AL_SOURCE_TYPE, &source_type);
@@ -715,6 +721,41 @@ int stdSound_BufferStop(stdSound_buffer_t* buf)
     return 1;
 }
 
+static flex_t stdSound_fMusicVolume = 1.0f;
+
+void stdSound_SetMusicVolume(flex_t volume)
+{
+    stdSound_fMusicVolume = volume;
+}
+
+void stdSound_BufferSetMusic(stdSound_buffer_t* sound)
+{
+    if (!sound)
+        return;
+
+    sound->bMusic = 1;
+    sound->musicRawVolume = 1.0f;
+    stdSound_BufferRefreshMusicVolume(sound);
+}
+
+void stdSound_BufferRefreshMusicVolume(stdSound_buffer_t* sound)
+{
+    if (!sound || !sound->bMusic)
+        return;
+
+    sound->vol = sound->musicRawVolume * stdSound_fMusicVolume;
+
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (Main_bHeadless || stdCapture_IsActive()) return;
+#else
+    if (Main_bHeadless) return;
+#endif
+
+    // Muting through the music slider must not stop playback.
+    if (sound->source)
+        alSourcef(sound->source, AL_GAIN, sound->vol);
+}
+
 void stdSound_BufferSetVolume(stdSound_buffer_t* sound, flex_t vol)
 {
 #ifdef OPENJKDF2_ENABLE_CAPTURE
@@ -724,7 +765,15 @@ void stdSound_BufferSetVolume(stdSound_buffer_t* sound, flex_t vol)
 #endif
     if (!sound) return;
     
-    sound->vol = vol * stdSound_fMenuVolume;
+    if (sound->bMusic)
+    {
+        sound->musicRawVolume = vol;
+        sound->vol = vol * stdSound_fMusicVolume;
+    }
+    else
+    {
+        sound->vol = vol * stdSound_fMenuVolume;
+    }
     if (!sound->source)
         return;
 
@@ -822,7 +871,8 @@ int stdSound_IsPlaying(stdSound_buffer_t* pSoundBuf, rdVector3 *pos)
         return 0;
     
     // Added
-    if (pSoundBuf->vol == 0.0)
+    // Muted music must retain its actual playback state.
+    if (!pSoundBuf->bMusic && pSoundBuf->vol == 0.0)
         return 0;
 
 #ifdef OPENJKDF2_ENABLE_CAPTURE

@@ -90,9 +90,43 @@ void sithSoundMixer_StopSong()
     }
 }
 
+// Classify the playback instance, not the shared WAV asset.
+static stdSound_buffer_t* sithSoundMixer_LoadPlayingSound(
+    sithPlayingSound* sound)
+{
+    stdSound_buffer_t* buffer = sithSound_LoadData(sound->sound);
+
+#ifdef STDSOUND_OPENAL
+    if (buffer && (sound->flags & SITHSOUNDFLAG_MUSIC))
+        stdSound_BufferSetMusic(buffer);
+#endif
+
+    return buffer;
+}
+
 void sithSoundMixer_UpdateMusicVolume(flex_t musicVolume)
 {
     sithSoundMixer_globalVolume = stdMath_Clamp(musicVolume, 0.0, 1.0);
+
+#ifdef STDSOUND_OPENAL
+    stdSound_SetMusicVolume(sithSoundMixer_globalVolume);
+
+    // Update existing music instances, including paused sounds.
+    // Scan the entire pool rather than only the available slots.
+    if (sithSoundMixer_bOpened)
+    {
+        for (int i = 0; i < SITH_MIXER_NUMPLAYINGSOUNDS; ++i)
+        {
+            sithPlayingSound* sound = &sithSoundMixer_aPlayingSounds[i];
+
+            if (sound->sound && sound->pSoundBuf
+                && (sound->flags & SITHSOUNDFLAG_MUSIC))
+            {
+                stdSound_BufferRefreshMusicVolume(sound->pSoundBuf);
+            }
+        }
+    }
+#endif
     if ( sithSoundMixer_globalVolume == 0.0 )
     {
         sithSoundMixer_bIsMuted = 1;
@@ -297,7 +331,7 @@ sithPlayingSound* sithSoundMixer_PlaySound(sithSound *hSnd, flex_t volume, flex_
     if ( !v6 )
         return 0;
 
-    v6->pSoundBuf = sithSound_LoadData(v6->sound);
+    v6->pSoundBuf = sithSoundMixer_LoadPlayingSound(v6);
     if ( !v6->pSoundBuf )
     {
         sithSoundMixer_StopSound(v6);
@@ -486,7 +520,7 @@ sithPlayingSound* sithSoundMixer_PlaySoundThing(sithSound *hSnd, SithThing *pThi
                 v11->anonymous_7 = 1.0 / (maxRadius - minRadius);
             if ( pThing == sithSoundMixer_pFocusedThing )
             {
-                v16 = sithSound_LoadData(v11->sound);
+                v16 = sithSoundMixer_LoadPlayingSound(v11);
                 v11->pSoundBuf = v16;
                 if ( v16 )
                 {
@@ -954,7 +988,7 @@ void sithSoundMixer_TickPlayingSound(sithPlayingSound *sound, flex_t deltaSecs)
         {
             if (!sound->pSoundBuf)
             {
-                sound->pSoundBuf = sithSound_LoadData(sound->sound);
+                sound->pSoundBuf = sithSoundMixer_LoadPlayingSound(sound);
                 if ( !sound->pSoundBuf )
                 {
                     sithSoundMixer_StopSound(sound);
@@ -1257,7 +1291,7 @@ LABEL_19:
 
 int sithSoundMixer_sub_4DD5D0(sithPlayingSound *sound)
 {
-    sound->pSoundBuf = sithSound_LoadData(sound->sound);
+    sound->pSoundBuf = sithSoundMixer_LoadPlayingSound(sound);
     if ( sound->pSoundBuf )
     {
         flex_t a2 = sound->vol_2 * 0.75;

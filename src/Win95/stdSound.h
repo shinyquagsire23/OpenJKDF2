@@ -63,6 +63,8 @@ typedef struct stdALBuffer
     ALfloat pos[3];
     ALfloat vel[3];
     ALfloat pan; // Listener-relative mono pan, -1 left to +1 right
+    int bMusic;
+    flex_t musicRawVolume;
 } stdALBuffer;
 #else
 typedef struct IDirectSoundBuffer
@@ -159,6 +161,12 @@ typedef struct stdWaveFormat
 uint32_t stdSound_ParseWav(stdFile_t sound_file, uint32_t *nSamplesPerSec, int32_t *bitsPerSample, int32_t *bStereo, int32_t *seekOffset);
 
 extern flex_t stdSound_fMenuVolume;
+
+#ifdef STDSOUND_OPENAL
+void stdSound_SetMusicVolume(flex_t volume);
+void stdSound_BufferSetMusic(stdSound_buffer_t* sound);
+void stdSound_BufferRefreshMusicVolume(stdSound_buffer_t* sound);
+#endif
 
 #if !defined(SDL2_RENDER) && defined(WIN32)
 static int (*stdSound_Startup)() = (void*)stdSound_Startup_ADDR;
