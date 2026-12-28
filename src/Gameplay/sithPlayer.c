@@ -26,6 +26,9 @@
 // Added: noclip
 int sithPlayer_bNoClippingRend = 0;
 
+// Preserve fractional additive palette decay across simulation updates.
+static double sithPlayer_addDecayRemainder = 0.0;
+
 void sithPlayer_Startup(int idx)
 {
     SithPlayer *v1; // esi
@@ -51,6 +54,7 @@ void sithPlayer_Open()
 
 void sithPlayer_Close()
 {
+    sithPlayer_addDecayRemainder = 0.0;
     if ( sithPlayer_g_pLocalPlayer )
     {
         stdPalEffects_FreeRequest(sithPlayer_g_pLocalPlayer->palEffectsIdx1);
@@ -197,6 +201,7 @@ void sithPlayer_SetLocalPlayer(int playerNum)
 
 void sithPlayer_ResetPalEffects()
 {
+    sithPlayer_addDecayRemainder = 0.0;
     stdPalEffects_FlushAllEffects();
     sithPlayer_g_pLocalPlayer->palEffectsIdx1 = stdPalEffects_NewRequest(1);
     sithPlayer_g_pLocalPlayer->palEffectsIdx2 = stdPalEffects_NewRequest(2);
@@ -204,7 +209,7 @@ void sithPlayer_ResetPalEffects()
 
 void sithPlayer_Update(SithPlayer *pPlayer, flex_t secDeltaTime)
 {
-    int v2; // edi
+    int addDecay;
     SithThing *v3; // esi
     stdPalEffect *pPalEffect; // ebx
     flex_d_t v5; // st7
@@ -212,13 +217,24 @@ void sithPlayer_Update(SithPlayer *pPlayer, flex_t secDeltaTime)
     flex_t v20; // [esp+0h] [ebp-4h]
 
     v20 = secDeltaTime * 0.4;
-    v2 = (__int64)(secDeltaTime * 256.0 - -0.5);
+    addDecay = 0;
     if ( pPlayer == sithPlayer_g_pLocalPlayer )
     {
         SITH_ASSERTREL(pPlayer); // Added: ported J3D assert
         v3 = pPlayer->pLocalPlayer;
         SITH_ASSERTREL(v3); // Added: ported J3D assert (pThing)
         pPalEffect = stdPalEffects_GetEffectPointer(pPlayer->palEffectsIdx1);
+
+        if (pPalEffect->add.x || pPalEffect->add.y || pPalEffect->add.z)
+        {
+            sithPlayer_addDecayRemainder += (double)secDeltaTime * 256.0;
+            addDecay = (int)sithPlayer_addDecayRemainder;
+            sithPlayer_addDecayRemainder -= addDecay;
+        }
+        else
+        {
+            sithPlayer_addDecayRemainder = 0.0;
+        }
         if ( pPalEffect->tint.x != 0.0 )
         {
             pPalEffect->tint.x = stdMath_Clamp(pPalEffect->tint.x - v20, 0.0, 1.0);
@@ -233,16 +249,19 @@ void sithPlayer_Update(SithPlayer *pPlayer, flex_t secDeltaTime)
         }
         if ( pPalEffect->add.x )
         {
-            pPalEffect->add.x = stdMath_ClampInt(pPalEffect->add.x - v2, 0, 255);
+            pPalEffect->add.x = stdMath_ClampInt(pPalEffect->add.x - addDecay, 0, 255);
         }
         if ( pPalEffect->add.y )
         {
-            pPalEffect->add.y = stdMath_ClampInt(pPalEffect->add.y - v2, 0, 255);
+            pPalEffect->add.y = stdMath_ClampInt(pPalEffect->add.y - addDecay, 0, 255);
         }
         if ( pPalEffect->add.z )
         {
-            pPalEffect->add.z = stdMath_ClampInt(pPalEffect->add.z - v2, 0, 255);
+            pPalEffect->add.z = stdMath_ClampInt(pPalEffect->add.z - addDecay, 0, 255);
         }
+        if (!pPalEffect->add.x && !pPalEffect->add.y && !pPalEffect->add.z)
+            sithPlayer_addDecayRemainder = 0.0;
+
         sithWeapon_UpdateActorWeaponState(v3);
         sithInventory_SendFire(v3);
         if ( !v3->attach_flags )
@@ -321,6 +340,9 @@ void sithPlayer_AddDyamicAdd(int r, int g, int b)
 {
     stdPalEffect* pPalEffects = stdPalEffects_GetEffectPointer(sithPlayer_g_pLocalPlayer->palEffectsIdx1);
     
+    if (!pPalEffects->add.x && !pPalEffects->add.y && !pPalEffects->add.z)
+        sithPlayer_addDecayRemainder = 0.0;
+
     pPalEffects->add.x = r + pPalEffects->add.x;
     if ( pPalEffects->add.x > 0xFF )
         pPalEffects->add.x = 255;
@@ -460,6 +482,7 @@ void sithPlayer_Reset(unsigned int playerNum)
             sithInventory_InitInventory(pPlayerInfo->pLocalPlayer);
         if ( pPlayerInfo == sithPlayer_g_pLocalPlayer )
         {
+            sithPlayer_addDecayRemainder = 0.0;
             stdPalEffects_FlushAllEffects();
             sithPlayer_g_pLocalPlayer->palEffectsIdx1 = stdPalEffects_NewRequest(1);
             sithPlayer_g_pLocalPlayer->palEffectsIdx2 = stdPalEffects_NewRequest(2);
@@ -523,6 +546,7 @@ void sithPlayer_NewPlayer(SithThing *pPlayer)
             sithCamera_SetCurrentToCycleCamera();
             v6 = stdPalEffects_GetEffectPointer(sithPlayer_g_pLocalPlayer->palEffectsIdx1);
             stdPalEffects_ResetEffect(v6);
+            sithPlayer_addDecayRemainder = 0.0;
         }
 
         pPlayer->flags &= ~(SITH_TF_DEAD|SITH_TF_DESTROYED);
