@@ -2810,7 +2810,7 @@ void sithCogFunctionThing_ComputeCatapultVelocity(sithCog* pCog)
     SithThing* pStartThing = sithCogExec_PopThing(pCog);
     cog_flex_t weight = sithCogExec_PopFlex(pCog);
 
-    // Added: the binary checks none of these
+    // Added: avoid invalid endpoints and division by zero in custom COGs.
     if (!pEndThing || !pStartThing || weight <= 0.0)
     {
         sithCogExec_PushVector(pCog, (rdVector3*)&rdroid_zeroVector3);
@@ -2952,6 +2952,7 @@ void sithCogFunctionThing_Startup(SithCogSymbolTable* pCog)
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_JumpToFrame, "jumptoframe");
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_PathMovePause, "pathmovepause");
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_PathMoveResume, "pathmoveresume");
+    // Added: DroidWorks mission scripts use these verbs for lasers, ropes and catapults.
     if (Main_bDwCompat) {
 #ifdef PLATFORM_DROIDWORKS
         sithCog_RegisterFunction(pCog, sithCogFunctionThing_AddLaser, "addlaser");

@@ -18,6 +18,7 @@
 //   addbeam(from, to, color, width)      -> dwLaser_Add(world, from, to, color, width)->id
 //   removelaser(id)                      -> dwLaser_FindById + dwLaser_Remove
 //   getlaserid(thing)                    -> dwLaser_FindByThing ? ->id : -1
+//   getlasercolor(id)                    -> solid color or -1 for a missing laser
 // TraceBeam sends COG message 41 ("laserhit", DW-extended enum) to hit
 // things/surfaces and reflects off materials whose name starts with "MIR".
 //
@@ -25,7 +26,7 @@
 //   - the COG verbs in src/Cog/sithCogFunctionThing.c;
 //   - the render hook: DW's sithRender_DrawLasers iterates the pool
 //     each frame, drawing entries whose owner (and target, if set) is alive
-//     (type != SITH_THING_FREE and !(thingflags & SITH_TF_DISABLED)) and
+//     (type != SITH_THING_FREE and !(thingflags & SITH_TF_DESTROYED)) and
 //     dwLaser_Remove-ing the rest;
 //   - sithWorld_FreeEntry calls dwLaser_Free(pWorld).
 
