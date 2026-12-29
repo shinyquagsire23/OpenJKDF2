@@ -891,6 +891,8 @@ int dwWorkshopDroidEditor::PaintPickedPart(dwPoint* pPt)
     void* pPixels;
     int stride;
     uint8_t color;
+    rdCanvas* pSwCanvas;
+    int swSavedAccel = 0;
 
     hit.pMesh = NULL;
     hit.pFace = NULL;
@@ -906,15 +908,15 @@ int dwWorkshopDroidEditor::PaintPickedPart(dwPoint* pPt)
     dwWidget_DispatchMsg(&msg, NULL);
 
     // Render the picked part UNLIT into the pick buffer and sample the pixel.
-    if (!(rdGetRenterOptions() & 0x100))
-        stdDisplay_VBufferFill(rdCamera_g_pCurCamera->pCanvas->d3d_vbuf, 0, NULL);
+    // Added: the software-renderer bracket Draw uses, without it nothing reaches the 8bpp screen and the
+    // sampled pixel is whatever was there before.
     rdCamera_SetCurrent(&this->camera);
     rdCamera_Update(&this->viewMat);
+    pSwCanvas = dwGui3DView_BeginSwRender(&swSavedAccel);
     rdSetGeometryMode(4);
     rdSetLightingMode(0);
-    rdAdvanceFrame();
     pPicked->UpdateTransform();
-    rdFinishFrame();
+    dwGui3DView_EndSwRender(pSwCanvas, swSavedAccel);
 
     color = 0;
     pPixels = NULL;
@@ -929,13 +931,11 @@ int dwWorkshopDroidEditor::PaintPickedPart(dwPoint* pPt)
     }
 
     // Restore: redraw the part normally (Gouraud).
-    if (!(rdGetRenterOptions() & 0x100))
-        stdDisplay_VBufferFill(rdCamera_g_pCurCamera->pCanvas->d3d_vbuf, 0, NULL);
+    pSwCanvas = dwGui3DView_BeginSwRender(&swSavedAccel);
     rdSetGeometryMode(4);
     rdSetLightingMode(3);
-    rdAdvanceFrame();
     pPicked->Draw();
-    rdFinishFrame();
+    dwGui3DView_EndSwRender(pSwCanvas, swSavedAccel);
 
     // Colors 0..4 are reserved (background/markers); anything else paints.
     if (color != 0 && color > 4)

@@ -20,8 +20,10 @@
 #include "Dss/sithDSSThing.h"
 #include "Dss/sithDSSCog.h"
 #include "General/stdConffile.h"
+#include "General/stdMath.h"
 #include "stdPlatform.h"
 #include "Devices/sithConsole.h"
+#include "Dw/dwLaser.h"
 #include "Main/Main.h"
 #include "jk.h"
 
@@ -2742,7 +2744,84 @@ void sithCogFunctionThing_GetThingInsertOffset(sithCog *pCog)
     sithCogExec_PushVector(pCog,&rdroid_zeroVector3);
 }
 
+#ifdef PLATFORM_DROIDWORKS
+// DW added: 0x00451510
+void sithCogFunctionThing_AddLaser(sithCog* pCog)
+{
+    tDwLaser* pLaser = NULL;
 
+    cog_flex_t width = sithCogExec_PopFlex(pCog);
+    int color = sithCogExec_PopInt(pCog);
+    SithThing* pThing = sithCogExec_PopThing(pCog);
+    if (pThing)
+        pLaser = dwLaser_Add(sithWorld_g_pCurrentWorld, pThing, NULL, color, width);
+    sithCogExec_PushInt(pCog, pLaser ? (int)pLaser->id : -1);
+}
+
+// DW added: 0x00451580
+void sithCogFunctionThing_AddBeam(sithCog* pCog)
+{
+    tDwLaser* pLaser = NULL;
+
+    cog_flex_t width = sithCogExec_PopFlex(pCog);
+    int color = sithCogExec_PopInt(pCog);
+    SithThing* pTargetThing = sithCogExec_PopThing(pCog);
+    SithThing* pThing = sithCogExec_PopThing(pCog);
+    if (pThing && pTargetThing)
+        pLaser = dwLaser_Add(sithWorld_g_pCurrentWorld, pThing, pTargetThing, color, width);
+    sithCogExec_PushInt(pCog, pLaser ? (int)pLaser->id : -1);
+}
+
+// DW added: 0x00451650
+void sithCogFunctionThing_RemoveLaser(sithCog* pCog)
+{
+    tDwLaser* pLaser = dwLaser_FindById(sithWorld_g_pCurrentWorld, sithCogExec_PopInt(pCog));
+    if (pLaser)
+        dwLaser_Remove(sithWorld_g_pCurrentWorld, pLaser);
+}
+
+// DW added: 0x00451690
+void sithCogFunctionThing_GetLaserColor(sithCog* pCog)
+{
+    // Altered: the binary reads the color through the id instead of the laser. No level uses this verb.
+    tDwLaser* pLaser = dwLaser_FindById(sithWorld_g_pCurrentWorld, sithCogExec_PopInt(pCog));
+    sithCogExec_PushInt(pCog, pLaser ? pLaser->texinfo.header.solidColor : -1);
+}
+
+// DW added: 0x00451600
+void sithCogFunctionThing_GetLaserId(sithCog* pCog)
+{
+    tDwLaser* pLaser = NULL;
+
+    SithThing* pThing = sithCogExec_PopThing(pCog);
+    if (pThing)
+        pLaser = dwLaser_FindByThing(sithWorld_g_pCurrentWorld, pThing);
+    sithCogExec_PushInt(pCog, pLaser ? (int)pLaser->id : -1);
+}
+#endif // PLATFORM_DROIDWORKS
+
+// DW added: 0x004516E0
+void sithCogFunctionThing_ComputeCatapultVelocity(sithCog* pCog)
+{
+    rdVector3 vel;
+
+    cog_flex_t power = sithCogExec_PopFlex(pCog);
+    SithThing* pEndThing = sithCogExec_PopThing(pCog);
+    SithThing* pStartThing = sithCogExec_PopThing(pCog);
+    cog_flex_t weight = sithCogExec_PopFlex(pCog);
+
+    // Added: avoid invalid endpoints and division by zero in custom COGs.
+    if (!pEndThing || !pStartThing || weight <= 0.0)
+    {
+        sithCogExec_PushVector(pCog, (rdVector3*)&rdroid_zeroVector3);
+        return;
+    }
+
+    rdVector_Sub3(&vel, &pEndThing->position, &pStartThing->position);
+    flex_t dist = rdVector_Normalize3Acc(&vel);
+    rdVector_Scale3Acc(&vel, stdMath_Sqrt(dist * dist * power / weight));
+    sithCogExec_PushVector(pCog, &vel);
+}
 
 void sithCogFunctionThing_Startup(SithCogSymbolTable* pCog)
 {
@@ -2873,14 +2952,16 @@ void sithCogFunctionThing_Startup(SithCogSymbolTable* pCog)
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_JumpToFrame, "jumptoframe");
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_PathMovePause, "pathmovepause");
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_PathMoveResume, "pathmoveresume");
+    // Added: DroidWorks mission scripts use these verbs for lasers, ropes and catapults.
     if (Main_bDwCompat) {
-        // TODO
-        //sithCog_RegisterFunction(ctx, sithCogFunctionThing_AddLaser, "addlaser");
-        //sithCog_RegisterFunction(ctx, sithCogFunctionThing_AddBeam, "addbeam");
-        //sithCog_RegisterFunction(ctx, sithCogFunctionThing_RemoveLaser, "removelaser");
-        //sithCog_RegisterFunction(ctx, sithCogFunctionThing_GetLaserColor, "getlasercolor");
-        //sithCog_RegisterFunction(ctx, sithCogFunctionThing_GetLaserId, "getlaserid");
-        //sithCog_RegisterFunction(ctx, sithCogFunctionThing_ComputeCatapultVelocity, "computecatapultvelocity");
+#ifdef PLATFORM_DROIDWORKS
+        sithCog_RegisterFunction(pCog, sithCogFunctionThing_AddLaser, "addlaser");
+        sithCog_RegisterFunction(pCog, sithCogFunctionThing_AddBeam, "addbeam");
+        sithCog_RegisterFunction(pCog, sithCogFunctionThing_RemoveLaser, "removelaser");
+        sithCog_RegisterFunction(pCog, sithCogFunctionThing_GetLaserColor, "getlasercolor");
+        sithCog_RegisterFunction(pCog, sithCogFunctionThing_GetLaserId, "getlaserid");
+#endif // PLATFORM_DROIDWORKS
+        sithCog_RegisterFunction(pCog, sithCogFunctionThing_ComputeCatapultVelocity, "computecatapultvelocity");
     }
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_GetThingTemplate, "getthingtemplate");
     sithCog_RegisterFunction(pCog, sithCogFunctionThing_DamageThing, "damagething");
