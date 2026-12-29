@@ -741,32 +741,40 @@ void stdMci_Shutdown()
     stdMci_bIsGOG = 1;
 }
 
-int stdMci_TryPlay(const char* fpath) {
-    char tmp[256];
-    strncpy(tmp, fpath, 255);
+// Added: music is a loose file. The DW virtual file system is already
+// installed here, so let SDL open the file directly rather than probing a GOB.
+static int stdMci_TryPlayFrom(const char* root, const char* fpath)
+{
+    char tmp[512];
+    if (root && *root) {
+        char last = root[strlen(root) - 1];
+        const char* separator = (last == '/' || last == '\\') ? "" : "/";
+        int len = snprintf(tmp, sizeof(tmp), "%s%s%s", root, separator, fpath);
+        if (len < 0 || (size_t)len >= sizeof(tmp)) return 0;
+    }
+    else {
+        SDL_strlcpy(tmp, fpath, sizeof(tmp));
+    }
 
 #ifdef FS_POSIX
-    char *r = (char*)malloc(strlen(tmp) + 16);
-    if (casepath(tmp, r))
-    {
-        strcpy(tmp, r);
-    }
-    free(r);
+    char resolved[sizeof(tmp) + 16];
+    if (casepath(tmp, resolved))
+        SDL_strlcpy(tmp, resolved, sizeof(tmp));
 #endif
 
 #ifdef TARGET_ANDROID
-    char tmp2[512];
-    getcwd(tmp2, sizeof(tmp2));
-    //if (tmp[0] != '.') {
-        strcat(tmp2, "/");
-    //}
-    strcat(tmp2, tmp);
-    stdMci_music = MIX_LoadAudio(stdMci_pMixer, tmp2, false);
-#else
-    stdMci_music = MIX_LoadAudio(stdMci_pMixer, tmp, false);
+    // Altered: absolute DW paths already include the data directory.
+    if (tmp[0] != '/') {
+        char cwd[512], tmp2[1024];
+        if (!getcwd(cwd, sizeof(cwd))) return 0;
+        snprintf(tmp2, sizeof(tmp2), "%s/%s", cwd, tmp);
+        stdMci_music = MIX_LoadAudio(stdMci_pMixer, tmp2, false);
+    }
+    else
 #endif
+        stdMci_music = MIX_LoadAudio(stdMci_pMixer, tmp, false);
 
-    if (!stdMci_music) {
+    if (!stdMci_music && !Main_bDroidWorks) {
         //printf("INFO: Failed to play music `%s', trying alternate location...\n", tmp);
         stdPlatform_Printf("stdMci: Error in MIX_LoadAudio, %s\n", SDL_GetError());
     }
@@ -775,6 +783,19 @@ int stdMci_TryPlay(const char* fpath) {
         return 1;
 
     return 0;
+}
+
+int stdMci_TryPlay(const char* fpath)
+{
+    // Added: follow dwInits' install, working directory and CD search order.
+    if (Main_bDroidWorks) {
+        const char* install = getenv("OPENJKDF2_DW_INSTALL_PATH");
+        const char* source = getenv("OPENJKDF2_DW_SOURCE_PATH");
+        return (install && *install && stdMci_TryPlayFrom(install, fpath))
+            || stdMci_TryPlayFrom(NULL, fpath)
+            || (source && *source && stdMci_TryPlayFrom(source, fpath));
+    }
+    return stdMci_TryPlayFrom(NULL, fpath);
 }
 
 void stdMci_trackStart(int track)
@@ -788,9 +809,9 @@ void stdMci_trackStart(int track)
     }
 
     int cdNum = 1;
-    if(jkMain_pEpisodeEnt)
+    if (!Main_bDroidWorks && jkMain_pEpisodeEnt)
         cdNum = jkMain_pEpisodeEnt->cdNum;
-    else if(jkMain_pEpisodeEnt2)
+    else if (!Main_bDroidWorks && jkMain_pEpisodeEnt2)
         cdNum = jkMain_pEpisodeEnt2->cdNum;
 
     // GOG only reports real track IDs, and does not have any disk 2s
@@ -829,7 +850,8 @@ void stdMci_trackStart(int track)
     }
 
     // Try and convert the OG track numbers to GOG/Steam
-    if (!stdMci_music && track <= 12 && !Main_bMotsCompat)
+    // Altered: DW uses one disc. A missing track 2 must never select track 12.
+    if (!stdMci_music && track <= 12 && !Main_bMotsCompat && !Main_bDroidWorks)
     {
         int track_shifted = track;
         if (cdNum == 1)
@@ -888,6 +910,11 @@ int stdMci_Play(uint8_t trackFrom, uint8_t trackTo)
     
     stdMci_trackStart(trackFrom);
 
+    // Added: let DW try another track from the same group if this one is absent.
+    if (Main_bDroidWorks && (!stdMci_music || !stdMci_pTrack || !MIX_TrackPlaying(stdMci_pTrack))) {
+        stdMci_Stop();
+        return 0;
+    }
     return 1;
 }
 
