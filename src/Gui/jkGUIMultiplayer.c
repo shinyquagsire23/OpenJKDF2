@@ -561,12 +561,15 @@ void jkGuiMultiplayer_sub_413E50(int idx)
         }
         v6 = jkGuiMultiplayer_aEntries[idx].numPlayers;
         v2 = jkStrings_GetUniStringWithFallback("GUI_NUM_PLAYERS");
-        jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, v2, v6, v7, v8, v9);
+        // Altered: rebuild the entire line on each refresh. __wcscat leaves
+        // the old suffix in the buffer when both labels are present.
+        char16_t summary[128];
+        jk_snwprintf(summary, 0x80u, v2, v6, v7, v8, v9);
+        v3 = v4 = u"";
         jkGui_guid_556040 = jkGuiMultiplayer_aEntries[idx].guidInstance;
         if ( (jkGuiMultiplayer_aEntries[idx].sessionFlags & SESSIONFLAG_PASSWORD) != 0 )
         {
             v3 = jkStrings_GetUniStringWithFallback("GUINET_GAMEPASSWORD");
-            __wcscat(jkGuiMultiplayer_stru_556168.field_100, v3);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[5], &jkGuiMultiplayer_menu3, 1);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[4], &jkGuiMultiplayer_menu3, 1);
         }
@@ -578,8 +581,8 @@ void jkGuiMultiplayer_sub_413E50(int idx)
         if ( (jkGuiMultiplayer_aEntries[idx].multiModeFlags & MULTIMODEFLAG_TEAMS) != 0 )
         {
             v4 = jkStrings_GetUniStringWithFallback("GUINET_GAMETEAM");
-            __wcscat(jkGuiMultiplayer_stru_556168.field_100, v4);
         }
+        jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, u"%s%s%s", summary, v3, v4);
         if ( (jkGuiMultiplayer_aEntries[idx].sessionFlags & SESSIONFLAG_20) != 0 )
         {
             v5 = jkStrings_GetUniStringWithFallback("GUINET_GAMECLOSED");
