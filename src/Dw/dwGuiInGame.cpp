@@ -32,8 +32,8 @@
 
 #include "Dw/dwGuiInvBar.h"    // INVENTORY factory
 #include "Dw/dwGuiHypText.h"   // CAMMY_TEXT / HELPTEXT controls + stock callbacks
-#include "Dw/dwGuiList.h"      // dwGuiList/dwGuiSpeech full defs (sizeof in PLAYERSPEECH/NPCSPEECH)
-#include "Dw/dwHelp.h"         // dwHelp full def (sizeof in HELP factory)
+#include "Dw/dwGuiList.h"      // PLAYERSPEECH and NPCSPEECH controls
+#include "Dw/dwHelp.h"         // HELP control
 #include "Dw/dwGuiMission.h"   // dwGuiDialog base + dwGuiDialog_RunModal
 #include "Dw/dwDroidStats.h"   // baked player droid record
 #include "Dw/dwCog.h"          // dwCog_droidCaps/toolCaps + dwCog_UnfreezePlayer
@@ -142,12 +142,8 @@ void dwGuiIndicator_SetProgress(dwGuiIndicator* pInd, float t);
 void dwGuiIndicator_Show(dwGuiIndicator* pInd);
 void dwGuiIndicator_Hide(dwGuiIndicator* pInd);
 // TODO(dw-decomp): dwGuiList/dwGuiSpeech — provided by dwGuiList (P6 wave 2).
-dwGuiList* dwGuiList_Ctor(dwGuiList* pThis, dwRect* pRect, float a, char* pFont, uint8_t c, uint8_t d, void* pPoint);
 void dwGuiList_Clear(dwGuiList* pList);
-dwGuiSpeech* dwGuiSpeech_Ctor(dwGuiSpeech* pThis, dwRect* pRect, int a, char* pFont, uint32_t c, void* pPoint);
 void dwGuiSpeech_Clear(dwGuiSpeech* pSpeech);
-// dwHelp control — provided by dwHelp (P6 wave 2b).
-dwHelp* dwHelp_Ctor(dwHelp* pThis, dwRect* pRect, char* pAnimName, int speakerCode);
 
 // Debriefing / end-game screens pushed by EndMission (sibling P6w2 / P7).
 // TODO(dw-decomp): dwGuiStatus (P6 wave 2), dwGuiOptions/Credits/dwEnding
@@ -1627,7 +1623,8 @@ dwWidget* dwGuiInGame::CreateControl(char* pKeyword, dwConfFile* pConf)
     if (dwString_Equals(pKeyword, "HELP"))
     {
         dwRect r; r.left = r.top = r.right = r.bottom = 0;
-        return (dwWidget*)dwHelp_Ctor((dwHelp*)(*dwMain_pHS->alloc)(sizeof(dwHelp)), &r, 0, 0x6b); // sizeof, not 32-bit 0x5c
+        // Altered: the widget group deletes the help and speech controls when the mission ends.
+        return new dwHelp(&r, NULL, 0x6b);
     }
     if (dwString_Equals(pKeyword, "HELPTEXT"))
     {
@@ -1673,11 +1670,9 @@ dwWidget* dwGuiInGame::CreateControl(char* pKeyword, dwConfFile* pConf)
         dwConfFile_ParseULong(pConf, &b);
         dwConfFile_ParseULong(pConf, &c);
         dwConfFile_ParsePoint(pConf, &pt);
-        // Note: alloc sizeof(dwGuiList), not the binary's 32-bit 0x5c — on 64-bit the C++ object is
-        // larger (8-byte pointers/vptr), so the hardcoded size undersized the buffer and the
-        // placement-new'd fields (pItems) overflowed it -> crash on Draw.
-        this->pPlayerSpeech = dwGuiList_Ctor((dwGuiList*)(*dwMain_pHS->alloc)(sizeof(dwGuiList)), &r, (float)a, pFontName, (uint8_t)b, (uint8_t)c, &pt);
-        return (dwWidget*)this->pPlayerSpeech;
+        // Altered: match the widget group's delete.
+        this->pPlayerSpeech = new dwGuiList(&r, (float)a, pFontName, (uint8_t)b, (uint8_t)c, &pt);
+        return this->pPlayerSpeech;
     }
     if (dwString_Equals(pKeyword, "NPCSPEECH"))
     {
@@ -1687,8 +1682,9 @@ dwWidget* dwGuiInGame::CreateControl(char* pKeyword, dwConfFile* pConf)
         uint32_t color = 0; dwPoint pt = { 0, 0 };
         dwConfFile_ParseULong(pConf, &color);
         dwConfFile_ParsePoint(pConf, &pt);
-        this->pNpcSpeech = dwGuiSpeech_Ctor((dwGuiSpeech*)(*dwMain_pHS->alloc)(sizeof(dwGuiSpeech)), &r, 0, pFontName, color, &pt);
-        return (dwWidget*)this->pNpcSpeech;
+        // Altered: match the widget group's delete.
+        this->pNpcSpeech = new dwGuiSpeech(&r, 0, pFontName, color, &pt);
+        return this->pNpcSpeech;
     }
     if (dwString_Equals(pKeyword, "CAMMY_TEXT"))
     {
@@ -1885,7 +1881,7 @@ static void dwGuiInGame_HelpTextLayout(dwString* pText, dwFont* pFont, int width
         while (*q != '\0' && *q != '$')
             q++;
         int len = (int)(q - p);
-        dwGuiHypTextRun* pRun = (dwGuiHypTextRun*)_malloc(sizeof(dwGuiHypTextRun));
+        dwGuiHypTextRun* pRun = new dwGuiHypTextRun; // Altered: dwGuiHypText_FreeRunNodes uses delete.
         pRun->startChar = 0;
         pRun->drawLen = 0;
         pRun->drawX = 0;
