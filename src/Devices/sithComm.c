@@ -149,7 +149,8 @@ int sithComm_SendMsgToPlayer(SithMessage *pMessage, int idTo, int outstream, int
             {
                 if ( i != playerThingIdx && (jkPlayer_playerInfos[i].playerNetId == idTo || (idTo == -1 || !idTo) && (jkPlayer_playerInfos[i].flags & 1) != 0) )
                     pMessage->netMsg.field_14 |= 1 << i;
-                if (!i && i != playerThingIdx) {
+                // Altered: track only the real recipients on DirectPlay.
+                if (!stdComm_bDirectPlay && !i && i != playerThingIdx) {
                     pMessage->netMsg.field_14 |= 1 << i; // Added: Dedicated server hax
                 }
             }

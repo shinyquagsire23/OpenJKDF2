@@ -48,6 +48,7 @@ enum jkGuiNetHostElement_t
     NETHOST_OK_BUTTON = 23,
     NETHOST_CANCEL_BUTTON = 24,
 
+    NETHOST_PORT_LABEL = 25,
     NETHOST_PORT_TEXTBOX = 26,
 
     // MOTS added: only in jkGuiNetHost_aElementsMots
@@ -430,6 +431,12 @@ int jkGuiNetHost_Show(jkMultiEntry3 *pMultiEntry)
 #ifdef QOL_IMPROVEMENTS
     jk_snwprintf(jkGuiNetHost_portText, 0x20u, u"%d", jkGuiNetHost_portNum);
     jkGuiNetHost_pElements[NETHOST_PORT_TEXTBOX].wstr = jkGuiNetHost_portText;
+#ifdef PLATFORM_DIRECTPLAY
+    // Added: retail uses DirectPlay ports and multiplayer episodes.
+    jkGuiNetHost_pElements[NETHOST_PORT_LABEL].bIsVisible = !stdComm_bDirectPlay;
+    jkGuiNetHost_pElements[NETHOST_PORT_TEXTBOX].bIsVisible = !stdComm_bDirectPlay;
+    jkGuiNetHost_aSettingsElements[5].bIsVisible = !stdComm_bDirectPlay;
+#endif
     jkGuiNetHost_pElements[NETHOST_PORT_TEXTBOX].selectedTextEntry = 31;
 #endif
     jk_snwprintf(v26, 0x20u, u"%d", (unsigned int)(__int64)((flex_d_t)(unsigned int)jkGuiNetHost_timeLimit * 0.000016666667));
@@ -447,7 +454,7 @@ int jkGuiNetHost_Show(jkMultiEntry3 *pMultiEntry)
     if (Main_bMotsCompat)
         loadMask |= JKM_EPISODE_SABER; // Added: list MotS's saber-only episodes (Sith Lightsaber Training)
 #ifdef QOL_IMPROVEMENTS
-    if (jkGuiNetHost_bIsCoop)
+    if (jkGuiNetHost_bIsCoop && !stdComm_bDirectPlay)
         loadMask |= JK_EPISODE_SINGLEPLAYER;
 #endif
     jkGuiSingleplayer_EnumEpisodes(&jkGuiNetHost_dArray1, &jkGuiNetHost_pElements[NETHOST_EPISODE_LISTBOX], 0, loadMask);
@@ -582,7 +589,7 @@ int jkGuiNetHost_Show(jkMultiEntry3 *pMultiEntry)
             jkEpisodeTypeFlags_t loadMask = (JK_EPISODE_DEATHMATCH | JK_EPISODE_4_UNK | JK_EPISODE_SPECIAL_CTF);
             if (Main_bMotsCompat)
                 loadMask |= JKM_EPISODE_SABER; // Added: list MotS's saber-only episodes (Sith Lightsaber Training)
-            if (jkGuiNetHost_bIsCoop)
+            if (jkGuiNetHost_bIsCoop && !stdComm_bDirectPlay)
                 loadMask |= JK_EPISODE_SINGLEPLAYER;
             jkGuiSingleplayer_EnumEpisodes(&jkGuiNetHost_dArray1, &jkGuiNetHost_pElements[NETHOST_EPISODE_LISTBOX], 0, loadMask);
 #endif

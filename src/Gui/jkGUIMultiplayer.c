@@ -198,6 +198,11 @@ LABEL_1:
                     jkGuiRend_DarrayFree(&a1);
                     if ( v3 != 1 )
                         continue;
+#if defined(PLATFORM_DIRECTPLAY) && defined(QOL_IMPROVEMENTS)
+                    // Added: keep the last retail IPv4 address separate from GNS.
+                    wuRegistry_GetWString(stdComm_bDirectPlay ? "lastDirectPlayHost" : "lastConnectedHost",
+                        jkGuiMultiplayer_ipText, 0x100, u"127.0.0.1");
+#endif
                     _memset(&v35, 0, sizeof(v35));
                     _memset(&jkGuiMultiplayer_stru_556168, 0, sizeof(jkGuiMultiplayer_stru_556168));
                     memset(&jkGui_guid_556040, 0, sizeof(GUID));
@@ -343,16 +348,15 @@ LABEL_29:
                  jkGuiMultiplayer_aEntries[jkGuiMultiplayer_aElements3[3].selectedTextEntry].multiModeFlags & MULTIMODEFLAG_1000) != 1 )
             goto LABEL_28;
 #ifdef QOL_IMPROVEMENTS
-        // HACK: Actually do passwords correctly
-        int check = __wcscmp((const char16_t*)jkGuiMultiplayer_aEntries[jkGuiMultiplayer_aElements3[3].selectedTextEntry].wPassword, (const char16_t*)jkGuiMultiplayer_stru_556168.field_300);
-        if (check) {
+        // Altered: DirectPlay checks the supplied password during the join.
+        if (!stdComm_bDirectPlay && __wcscmp(jkGuiMultiplayer_aEntries[v7].wPassword, v35.sessionName)) {
             v27 = jkStrings_GetUniStringWithFallback("GUINET_WRONGPASSWORD");
             v11 = jkStrings_GetUniStringWithFallback("GUINET_JOINERROR");
             jkGuiDialog_ErrorDialog(v11, v27);
             goto LABEL_28;
         }
 
-        wuRegistry_SetWString("lastConnectedHost", jkGuiMultiplayer_ipText);
+        wuRegistry_SetWString(stdComm_bDirectPlay ? "lastDirectPlayHost" : "lastConnectedHost", jkGuiMultiplayer_ipText);
 #endif
         v10 = stdComm_Open(v7, v35.sessionName);
         if ( v10 )
@@ -471,7 +475,8 @@ void jkGuiMultiplayer_sub_4140B0(jkGuiMenu *pMenu)
     if ( g_app_suspended )
     {
         v1 = stdPlatform_GetTimeMsec();
-        if ( v1 > jkGuiMultiplayer_dword_5564E8 + 5000 )
+        // Altered: DirectPlay discovery is polled here on the menu thread.
+        if ( v1 > jkGuiMultiplayer_dword_5564E8 + (stdComm_bDirectPlay ? 150 : 5000) )
         {
             v2 = -1;
             jkGuiMultiplayer_dword_5564E8 = v1;
