@@ -97,21 +97,6 @@ void jkCog_addBeam(sithCog *ctx)
     sithCogExec_PushInt(ctx, -1);
 }
 
-void jkCog_computeCatapaultVelocity(sithCog *ctx)
-{
-    rdVector3 ret;
-    cog_flex_t a = sithCogExec_PopFlex(ctx);
-    SithThing* b = sithCogExec_PopThing(ctx);
-    SithThing* c = sithCogExec_PopThing(ctx);
-    cog_flex_t d = sithCogExec_PopFlex(ctx);
-    
-    rdVector_Sub3(&ret, &b->position, &c->position);
-    cog_flex_t v4 = rdVector_Normalize3Acc(&ret);
-    cog_flex_t ctxb = stdMath_Sqrt(v4 * v4 * a / d);
-    rdVector_Scale3Acc(&ret, ctxb);
-    sithCogExec_PushVector(ctx, &ret);
-}
-
 void jkCog_dwPlayCammySpeech(sithCog* ctx)
 {
     int a = sithCogExec_PopInt(ctx);

@@ -22,7 +22,7 @@
 // things/surfaces and reflects off materials whose name starts with "MIR".
 //
 // Integration points (owners: dwCog / shared-engine hookup, NOT this unit):
-//   - the jkCog_addLaser/removeLaser/getLaserId stubs in src/Cog/jkCog.c;
+//   - the COG verbs in src/Cog/sithCogFunctionThing.c;
 //   - the render hook: DW's sithRender_DrawLasers iterates the pool
 //     each frame, drawing entries whose owner (and target, if set) is alive
 //     (type != SITH_THING_FREE and !(thingflags & SITH_TF_DISABLED)) and
