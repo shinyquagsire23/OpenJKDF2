@@ -381,7 +381,11 @@ void jkSaber_UpdateCollision(SithThing *player, int joint, int bSecondary)
 
     rdMatrix_Copy34(&matrix, &player->orient);
     rdVector_Copy3(&matrix.scale, &player->position);
-    if ( jkSmack_GetCurrentGuiState() == 6 ) {
+    // Altered: several physics steps can share one draw. Refresh the swinging
+    // player's pose before testing the primary blade. Both hands use that pose.
+    if ( jkSmack_GetCurrentGuiState() == 6
+      || (!bSecondary && (player->jkFlags & JKFLAG_SABERDAMAGE)
+          && playerInfo->saberCollideInfo.field_1A4) ) {
         rdPuppet_BuildJointMatrices(&player->renderData, &matrix);
     }
 
