@@ -630,6 +630,15 @@ int sithCamera_SetCurrentCamera(SithCamera *pCamera)
     // Added: DroidWorks follow camera snap-on-switch
     if ( pCamera->type == 0x100 )
         dwCamera_Reset(pPrevCamera, pCamera);
+    // Added: DroidWorks' scripted camera starts where the previous one stood (0x44B564). Without a secondary
+    // focus it stays there, so it needs that camera's sector too.
+    if (Main_bDwCompat && pCamera->type == 0x8 && pPrevCamera)
+    {
+        rdVector_Copy3(&pCamera->orient.rvec, &pPrevCamera->orient.rvec);
+        rdVector_Copy3(&pCamera->lookPos, &pPrevCamera->lookPos);
+        rdVector_Copy3(&pCamera->lookPYR, &pPrevCamera->lookPYR);
+        pCamera->sector = pPrevCamera->sector;
+    }
 #endif
     sithCamera_Update(sithCamera_g_pCurCamera);
     return 1;
