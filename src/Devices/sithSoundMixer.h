@@ -45,6 +45,9 @@
 int sithSoundMixer_Startup();
 void sithSoundMixer_Shutdown();
 int sithSoundMixer_PlaySong(unsigned int trackFrom, unsigned int trackTo, unsigned int trackNum, int a4);
+#ifdef PLATFORM_DROIDWORKS
+void sithSoundMixer_ShuffleTracks(const int tracks[4]);
+#endif
 void sithSoundMixer_StopSong();
 MATH_FUNC void sithSoundMixer_UpdateMusicVolume(flex_t musicVolume);
 MATH_FUNC void sithSoundMixer_SetMusicVol(flex_t volume);

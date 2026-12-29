@@ -15,6 +15,12 @@
 #include "General/stdMath.h"
 #include "jk.h"
 
+#ifdef PLATFORM_DROIDWORKS
+// Added: DW missions shuffle four individual tracks instead of looping a range.
+static int sithSoundMixer_aShuffleTracks[4];
+static int sithSoundMixer_shuffleIndex = -1;
+#endif
+
 int sithSoundMixer_Startup()
 {
     if ( !stdMci_Startup() )
@@ -44,8 +50,8 @@ int sithSoundMixer_PlaySong(unsigned int trackFrom, unsigned int trackTo, unsign
     unsigned int trackTo_; // esi
     unsigned int trackFrom_; // edi
 
-    if ( sithSoundMixer_bPlayingMci )
-        stdMci_Stop();
+    // Altered: an ordinary PlaySong also cancels a previous DW shuffle.
+    sithSoundMixer_StopSong();
     trackTo_ = trackTo;
     if (trackTo <= trackFrom)
         trackTo_ = trackFrom;
@@ -81,8 +87,35 @@ int sithSoundMixer_PlaySong(unsigned int trackFrom, unsigned int trackTo, unsign
     return 1;
 }
 
+#ifdef PLATFORM_DROIDWORKS
+// Added: play a single selection and skip missing files within this group only.
+static void sithSoundMixer_PlayShuffleTrack(int index)
+{
+    for (int i = 0; i < 4; i++, index = (index + 1) % 4)
+    {
+        int track = sithSoundMixer_aShuffleTracks[index];
+        if (track > 0 && track <= UINT8_MAX && sithSoundMixer_PlaySong(track, track, track, 1))
+        {
+            sithSoundMixer_shuffleIndex = index;
+            return;
+        }
+    }
+    sithSoundMixer_StopSong();
+}
+
+// Added: the initial choice can be any of the four tracks (DW 0x45E910).
+void sithSoundMixer_ShuffleTracks(const int tracks[4])
+{
+    _memcpy(sithSoundMixer_aShuffleTracks, tracks, sizeof(sithSoundMixer_aShuffleTracks));
+    sithSoundMixer_PlayShuffleTrack(_rand() % 4);
+}
+#endif
+
 void sithSoundMixer_StopSong()
 {
+#ifdef PLATFORM_DROIDWORKS
+    sithSoundMixer_shuffleIndex = -1;
+#endif
     if ( sithSoundMixer_bPlayingMci )
     {
         stdMci_Stop();
@@ -105,15 +138,8 @@ void sithSoundMixer_UpdateMusicVolume(flex_t musicVolume)
         if ( !sithSoundMixer_bInitted )
             return;
         sithSoundMixer_bIsMuted = 0;
-        if (sithSoundMixer_bPlayingMci && sithSoundMixer_dword_835FCC)
-        {
-            sithSoundMixer_flt_835FD8 = sithTime_g_secGameTime - -5.0;
-            if ( !stdMci_CheckStatus() && !stdMci_Play(sithSoundMixer_trackFrom, sithSoundMixer_trackTo) )
-            {
-                sithSoundMixer_bPlayingMci = 0;
-                sithSoundMixer_dword_835FCC = 0;
-            }
-        }
+        // Altered: use the same range or shuffle logic when unmuting.
+        sithSoundMixer_ResumeMusic(1);
     }
     
     // inlined
@@ -140,7 +166,16 @@ void sithSoundMixer_ResumeMusic(int bNotInPauseMenu)
       && (bNotInPauseMenu || sithSoundMixer_flt_835FD8 <= (flex_d_t)sithTime_g_secGameTime) )
     {
         sithSoundMixer_flt_835FD8 = sithTime_g_secGameTime - -5.0;
-        if ( !stdMci_CheckStatus() && !stdMci_Play(sithSoundMixer_trackFrom, sithSoundMixer_trackTo) )
+        if (stdMci_CheckStatus()) return;
+#ifdef PLATFORM_DROIDWORKS
+        // Added: DW advances by 0, 1 or 2 slots, so repeats are possible (0x45EC05).
+        if (sithSoundMixer_shuffleIndex >= 0)
+        {
+            sithSoundMixer_PlayShuffleTrack((sithSoundMixer_shuffleIndex + _rand() % 3) % 4);
+            return;
+        }
+#endif
+        if ( !stdMci_Play(sithSoundMixer_trackFrom, sithSoundMixer_trackTo) )
         {
             sithSoundMixer_bPlayingMci = 0;
             sithSoundMixer_dword_835FCC = 0;
