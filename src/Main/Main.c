@@ -458,6 +458,10 @@ int Main_Startup(const char *cmdline)
     // It has its own VFS (dwGob/inits), its own GUI, and its own app flow.
     // The sith engine itself is brought up later by dwSith_Startup from dw_Startup
     if (Main_bDroidWorks) {
+        // Added: DW skips both the JK disc-key probe and jkRes_Startup.
+        // Save files still need the original services before dwGob hooks file I/O.
+        _memcpy(&lowLevelHS, &hs, sizeof(HostServices));
+        pLowLevelHS = (HostServices *)&lowLevelHS;
         Windows_Startup();
         sithCvar_Startup();
         if (!Windows_InitWindow())
