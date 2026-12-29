@@ -633,7 +633,9 @@ void Main_Shutdown()
     Video_Shutdown();
     jkGame_Shutdown();
     jkDev_Shutdown();
-    sithShutdown();
+    // Altered: dwMain_Shutdown already shuts down Sith through dwSith_Shutdown.
+    if (!Main_bDroidWorks)
+        sithShutdown();
 #ifndef LINUX_TMP
     smack_Shutdown();
 #endif
