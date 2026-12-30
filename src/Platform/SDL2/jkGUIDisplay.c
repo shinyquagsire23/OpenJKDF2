@@ -561,6 +561,7 @@ int jkGuiDisplay_ShowAdvanced()
     v0 = jkGuiRend_DisplayAndReturnClicked(&jkGuiDisplay_menuAdvanced);
     if (v0 != -1)
     {
+        int jkgmChanged = jkPlayer_bEnableJkgm != jkGuiDisplay_aElementsAdvanced[ADV_ELEM_JKGM].selectedTextEntry;
         jkPlayer_bEnableJkgm = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_JKGM].selectedTextEntry;
 
 #ifdef TARGET_CAN_JKGM
@@ -575,7 +576,8 @@ int jkGuiDisplay_ShowAdvanced()
         jkPlayer_bNearestCutscenes = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_NEAREST_CUTSCENE].selectedTextEntry;
         jkPlayer_bNearestGameplay = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_NEAREST_GAMEPLAY].selectedTextEntry;
 
-        std3D_PurgeEntireTextureCache();
+        if (jkgmChanged)
+            std3D_PurgeEntireTextureCache();
 
         jkPlayer_WriteConf(jkPlayer_playerShortName);
     }
