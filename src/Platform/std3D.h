@@ -90,6 +90,8 @@ void std3D_BorderTrace(uint8_t r, uint8_t g, uint8_t b);
 #endif
 #ifdef TARGET_CAN_JKGM
 int std3D_IsBloomRequired(void);
+void std3D_MarkBloomRequired(void);
+void std3D_ResetBloomRequirement(void);
 void std3D_ResetAutoBloomNotification(void);
 int std3D_TakeAutoBloomNotification(void);
 #endif

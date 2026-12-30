@@ -567,7 +567,10 @@ int jkGuiDisplay_ShowAdvanced()
 
 #ifdef TARGET_CAN_JKGM
         if (!jkPlayer_bEnableJkgm)
+        {
+            std3D_ResetBloomRequirement();
             std3D_ResetAutoBloomNotification();
+        }
 #endif
         jkPlayer_bEnableTexturePrecache = jkGuiDisplay_aElementsAdvanced[ADV_ELEM_PRECACHE].selectedTextEntry;
 #ifdef SITHRENDER_ARCH_LIGHT_SAMPLING

@@ -107,6 +107,10 @@ int sithWorld_Startup()
 
 void sithWorld_Shutdown()
 {
+#ifdef TARGET_CAN_JKGM
+    std3D_ResetBloomRequirement();
+#endif
+
     if ( sithWorld_g_pCurrentWorld )
         SITH_FREE(sithWorld_g_pCurrentWorld);
     if ( sithWorld_g_pStaticWorld ) {
@@ -145,6 +149,11 @@ int sithWorld_Load(SithWorld *pWorld, char *pFilename)
         return 0;
 
     stdPlatform_Printf("OpenJKDF2: %s -> %s\n", __func__, pFilename); // Added
+
+#ifdef TARGET_CAN_JKGM
+    if (pWorld == sithWorld_g_pCurrentWorld)
+        std3D_ResetBloomRequirement();
+#endif
 
 #if defined(SDL2_RENDER) || defined(TARGET_RETRO_HOMEBREW)
     std3D_PurgeEntireTextureCache();
@@ -366,6 +375,11 @@ void sithWorld_FreeEntry(SithWorld *pWorld)
     int v2; // ebx
 
     SITH_ASSERTREL(pWorld); // Added: J3D assert
+
+#ifdef TARGET_CAN_JKGM
+    if (pWorld == sithWorld_g_pCurrentWorld)
+        std3D_ResetBloomRequirement();
+#endif
 
 #ifdef DW_LASERS
     dwLaser_Free(pWorld); // Added: DroidWorks laser pool

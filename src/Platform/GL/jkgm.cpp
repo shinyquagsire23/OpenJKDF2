@@ -749,7 +749,10 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         texture->texture_loaded = 1;
 
         if (texture->emissive_texture_id != 0)
+        {
             ++std3D_loadedEmissiveTexturesAmt;
+            std3D_MarkBloomRequired();
+        }
 
         glBindTexture(GL_TEXTURE_2D, worldpal_texture);
 

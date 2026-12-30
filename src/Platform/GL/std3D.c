@@ -229,6 +229,7 @@ static int std3D_bSceneBloom = 0;
 
 #ifdef TARGET_CAN_JKGM
 static int std3D_bAutoBloomNotified = 0;
+static int std3D_bWorldRequiresBloom = 0;
 
 int std3D_IsBloomRequired(void)
 {
@@ -237,7 +238,17 @@ int std3D_IsBloomRequired(void)
         return 0;
 #endif
 
-    return jkPlayer_bEnableJkgm && std3D_loadedEmissiveTexturesAmt > 0;
+#ifdef RDRASTER_SOFTWARE_RENDERER
+    if (rdroid_bSoftwareRenderer)
+        return 0;
+#endif
+
+    return jkPlayer_bEnableJkgm && sithWorld_g_pCurrentWorld && std3D_bWorldRequiresBloom;
+}
+
+void std3D_ResetBloomRequirement(void)
+{
+    std3D_bWorldRequiresBloom = 0;
 }
 
 void std3D_ResetAutoBloomNotification(void)
@@ -312,6 +323,19 @@ static rdCanvas* std3D_pOffscreenCanvas = NULL;
 static int32_t std3D_offscreenCanvasW = 0;
 static int32_t std3D_offscreenCanvasH = 0;
 static std3DVBufferComposite std3D_menuOffscreenComposite = {0};
+
+#ifdef TARGET_CAN_JKGM
+void std3D_MarkBloomRequired(void)
+{
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (Window_bRenderProbe)
+        return;
+#endif
+
+    if (jkPlayer_bEnableJkgm && sithWorld_g_pCurrentWorld && !std3D_pOffscreenCanvas)
+        std3D_bWorldRequiresBloom = 1;
+}
+#endif
 
 static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW);
 
@@ -4008,6 +4032,11 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
 }
 
 void std3D_UpdateFrameCount(rdDDrawSurface *pTexture) {
+#ifdef TARGET_CAN_JKGM
+    if (!std3D_bWorldRequiresBloom && pTexture->emissive_texture_id != 0)
+        std3D_MarkBloomRequired();
+#endif
+
     //pTexture->frameNum = std3D_frameCount; // lol LEC bug
     std3D_RemoveTextureFromCacheList(pTexture);
     std3D_AddTextureToCacheList(pTexture);
