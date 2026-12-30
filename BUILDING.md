@@ -105,6 +105,42 @@ Download and install the latest CMake from [here](https://cmake.org/download/), 
 ### 2) Compile the desired target
 
 <details>
+  <summary>Optional retail Jedi Knight TCP/IP on Linux, macOS or MinGW Win64</summary>
+
+Valve GNS stays first in the menu. The default build has no OpenDPlay dependency.
+To add **DirectPlay TCP/IP (retail JK)**, install [OpenDPlay](https://github.com/CodaLilitari/OpenDPlay)
+0.1.1 or later in the 0.1 series for the same target and architecture. From
+the OpenJKDF2 checkout with its submodules and platform dependencies installed,
+a native build looks like this.
+
+```sh
+git clone https://github.com/CodaLilitari/OpenDPlay.git ../OpenDPlay
+git -C ../OpenDPlay checkout 49c74fe7d2f16958e0a235d40e6a31cef29db21f
+cmake -S ../OpenDPlay -B ../odp-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build ../odp-build
+cmake --install ../odp-build --prefix "$PWD/../odp-prefix"
+CC=clang CXX=clang++ cmake -S . -B ../jk-retail-build -DOPENJKDF2_ENABLE_DIRECTPLAY=ON -DCMAKE_PREFIX_PATH="$PWD/../odp-prefix"
+cmake --build ../jk-retail-build --parallel 4
+```
+
+For cross-compilation, use the matching toolchain for both builds and point
+`OpenDPlay_DIR` at the installed directory containing `OpenDPlayConfig.cmake`.
+The option requires a build with GNS enabled.
+
+Choose the retail provider under **Multiplayer → Host** or **Join**. Enter the
+host's IPv4 address without a port. Use matching JK multiplayer data on a
+trusted LAN. Peers need direct connectivity, including UDP 47624 for discovery.
+Older DirectX providers can choose dynamic ports. Use a throwaway password
+because DirectPlay sends it in clear text. GNS and DirectPlay are separate
+sessions. This option covers JK, excluding co-op and Mysteries of the Sith.
+After a disconnect, a full retail host may keep the slot until it times out.
+
+OpenDPlay uses Apache 2.0 with an [AI attribution addendum](https://github.com/CodaLilitari/OpenDPlay/blob/main/LICENSE-ADDENDUM.md).
+If distributing an enabled build, include its `LICENSE`, `LICENSE-ADDENDUM.md`
+and `NOTICE` from `share/licenses/OpenDPlay` in the OpenDPlay install prefix.
+</details>
+
+<details>
   <summary>64-bit Linux/SDL2</summary>
 
 64-bit Linux supports both x86_64 and ARM64 targets, and has been tested on Intel, NVIDIA and V3D (Raspberry Pi 4) graphics cards. **GCC <11.1 is currently not supported due to crashes, use clang instead.**

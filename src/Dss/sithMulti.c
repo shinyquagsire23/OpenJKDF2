@@ -217,7 +217,8 @@ int sithMulti_Startup()
     // Remove all actor aThings from the world
     sithMulti_RemoveAllActorsFromWorld(sithWorld_g_pCurrentWorld);
 
-    sithNet_checksum = sithWorld_CalcWorldChecksum(sithWorld_g_pCurrentWorld, 0/*jkGuiMultiplayer_checksumSeed*/); // Added: TODO fix the checksum seed
+    // Altered: retail hosts advertise the world checksum seed in dwUser1.
+    sithNet_checksum = sithWorld_CalcWorldChecksum(sithWorld_g_pCurrentWorld, stdComm_bDirectPlay ? jkGuiMultiplayer_checksumSeed : 0);
     sithNet_syncIdx = 0;
     sithSurface_numUnsyncedSurfaces = 0;
     sithSector_numModifiedSectors = 0;
@@ -1161,14 +1162,16 @@ int sithMulti_ProcessJoinRequest(SithMessage *pMsg)
             if ( v10 != popped_check )
             {
                 sithMulti_verbosePrintf("Bad checksum %x vs %x\n", v10, popped_check);
-#if 0
-                NETMSG_START;
-                NETMSG_PUSHS32(4);
-                NETMSG_PUSHS32(0);
-                NETMSG_END(DSS_JOINING);
-                sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v1, 1, 0);
-                return 1;
-#endif
+                // Altered: keep retail level validation for DirectPlay games.
+                if (stdComm_bDirectPlay)
+                {
+                    NETMSG_START;
+                    NETMSG_PUSHS32(4);
+                    NETMSG_PUSHS32(0);
+                    NETMSG_END(DSS_JOINING);
+                    sithComm_SendMsgToPlayer(&sithComm_netMsgTmp, v1, 1, 0);
+                    return 1;
+                }
             }
 
             sithMulti_verbosePrintf("Sending the final\n");
@@ -1433,7 +1436,11 @@ void sithMulti_Update(int msecDeltaTime)
                             sithMulti_newPlayerId = 0;
                             stdComm_currentBigSyncStage = 2;
                             stdComm_dword_832208 = 0;
-                            sithNet_bSyncScores = 1;
+                            // Altered: wait for the DirectPlay peer's WELCOME before
+                            // broadcasting its slot. An empty score update can arrive
+                            // after its direct WELCOME to the other retail peers.
+                            if (!stdComm_bDirectPlay)
+                                sithNet_bSyncScores = 1;
                         }
                         continue;
                     default:

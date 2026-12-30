@@ -198,6 +198,11 @@ LABEL_1:
                     jkGuiRend_DarrayFree(&a1);
                     if ( v3 != 1 )
                         continue;
+#if defined(PLATFORM_DIRECTPLAY) && defined(QOL_IMPROVEMENTS)
+                    // Added: keep the last retail IPv4 address separate from GNS.
+                    wuRegistry_GetWString(stdComm_bDirectPlay ? "lastDirectPlayHost" : "lastConnectedHost",
+                        jkGuiMultiplayer_ipText, 0x100, u"127.0.0.1");
+#endif
                     _memset(&v35, 0, sizeof(v35));
                     _memset(&jkGuiMultiplayer_stru_556168, 0, sizeof(jkGuiMultiplayer_stru_556168));
                     memset(&jkGui_guid_556040, 0, sizeof(GUID));
@@ -343,16 +348,15 @@ LABEL_29:
                  jkGuiMultiplayer_aEntries[jkGuiMultiplayer_aElements3[3].selectedTextEntry].multiModeFlags & MULTIMODEFLAG_1000) != 1 )
             goto LABEL_28;
 #ifdef QOL_IMPROVEMENTS
-        // HACK: Actually do passwords correctly
-        int check = __wcscmp((const char16_t*)jkGuiMultiplayer_aEntries[jkGuiMultiplayer_aElements3[3].selectedTextEntry].wPassword, (const char16_t*)jkGuiMultiplayer_stru_556168.field_300);
-        if (check) {
+        // Altered: DirectPlay checks the supplied password during the join.
+        if (!stdComm_bDirectPlay && __wcscmp(jkGuiMultiplayer_aEntries[v7].wPassword, v35.sessionName)) {
             v27 = jkStrings_GetUniStringWithFallback("GUINET_WRONGPASSWORD");
             v11 = jkStrings_GetUniStringWithFallback("GUINET_JOINERROR");
             jkGuiDialog_ErrorDialog(v11, v27);
             goto LABEL_28;
         }
 
-        wuRegistry_SetWString("lastConnectedHost", jkGuiMultiplayer_ipText);
+        wuRegistry_SetWString(stdComm_bDirectPlay ? "lastDirectPlayHost" : "lastConnectedHost", jkGuiMultiplayer_ipText);
 #endif
         v10 = stdComm_Open(v7, v35.sessionName);
         if ( v10 )
@@ -471,7 +475,8 @@ void jkGuiMultiplayer_sub_4140B0(jkGuiMenu *pMenu)
     if ( g_app_suspended )
     {
         v1 = stdPlatform_GetTimeMsec();
-        if ( v1 > jkGuiMultiplayer_dword_5564E8 + 5000 )
+        // Altered: DirectPlay discovery is polled here on the menu thread.
+        if ( v1 > jkGuiMultiplayer_dword_5564E8 + (stdComm_bDirectPlay ? 150 : 5000) )
         {
             v2 = -1;
             jkGuiMultiplayer_dword_5564E8 = v1;
@@ -561,12 +566,15 @@ void jkGuiMultiplayer_sub_413E50(int idx)
         }
         v6 = jkGuiMultiplayer_aEntries[idx].numPlayers;
         v2 = jkStrings_GetUniStringWithFallback("GUI_NUM_PLAYERS");
-        jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, v2, v6, v7, v8, v9);
+        // Altered: rebuild the entire line on each refresh. __wcscat leaves
+        // the old suffix in the buffer when both labels are present.
+        char16_t summary[128];
+        jk_snwprintf(summary, 0x80u, v2, v6, v7, v8, v9);
+        v3 = v4 = u"";
         jkGui_guid_556040 = jkGuiMultiplayer_aEntries[idx].guidInstance;
         if ( (jkGuiMultiplayer_aEntries[idx].sessionFlags & SESSIONFLAG_PASSWORD) != 0 )
         {
             v3 = jkStrings_GetUniStringWithFallback("GUINET_GAMEPASSWORD");
-            __wcscat(jkGuiMultiplayer_stru_556168.field_100, v3);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[5], &jkGuiMultiplayer_menu3, 1);
             jkGuiRend_SetVisibleAndDraw(&jkGuiMultiplayer_aElements3[4], &jkGuiMultiplayer_menu3, 1);
         }
@@ -578,8 +586,8 @@ void jkGuiMultiplayer_sub_413E50(int idx)
         if ( (jkGuiMultiplayer_aEntries[idx].multiModeFlags & MULTIMODEFLAG_TEAMS) != 0 )
         {
             v4 = jkStrings_GetUniStringWithFallback("GUINET_GAMETEAM");
-            __wcscat(jkGuiMultiplayer_stru_556168.field_100, v4);
         }
+        jk_snwprintf(jkGuiMultiplayer_stru_556168.field_100, 0x80u, u"%s%s%s", summary, v3, v4);
         if ( (jkGuiMultiplayer_aEntries[idx].sessionFlags & SESSIONFLAG_20) != 0 )
         {
             v5 = jkStrings_GetUniStringWithFallback("GUINET_GAMECLOSED");

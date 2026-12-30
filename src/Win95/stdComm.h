@@ -7,6 +7,11 @@
 #include "Platform/Networking/Basic/stdComm_basic.h"
 #include "Platform/Networking/GNS/stdComm_GNS.h"
 #include "Platform/Networking/None/stdComm_none.h"
+#ifdef PLATFORM_DIRECTPLAY
+#include "Platform/Networking/DirectPlay/stdComm_DirectPlay.h"
+#else
+#define stdComm_bDirectPlay 0
+#endif
 
 #ifdef __cplusplus
 extern "C" {

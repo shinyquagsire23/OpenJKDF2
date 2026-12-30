@@ -19,6 +19,10 @@ int stdComm_Startup()
 #endif
 #ifdef PLATFORM_GNS
     stdComm_GNS_Startup();
+#ifdef PLATFORM_DIRECTPLAY
+    // Added: append the retail provider after the existing default.
+    stdComm_DP_Startup();
+#endif
 #endif
 #ifdef PLATFORM_NOSOCKETS
     stdComm_None_Startup();
@@ -93,6 +97,11 @@ int stdComm_CreatePlayer(jkMultiEntry *pEntry)
     jkGuiMultiplayer_checksumSeed = (__int64)(_frand() * 4294967300.0);
     pEntry->checksumSeed = jkGuiMultiplayer_checksumSeed;
     pEntry->field_E0 = 10;
+#ifdef PLATFORM_DIRECTPLAY
+    // Added: the host also gets a real player ID from DirectPlay.
+    if (stdComm_bDirectPlay)
+        return stdComm_DP_Host(pEntry);
+#endif
     result = DirectPlay_OpenHost(pEntry);
     if ( !result )
     {
@@ -142,7 +151,8 @@ int stdComm_Recv(SithMessage *msg)
             {
                 sithMulti_ProcessPlayerLost(playerId);
             }
-            else if (ret == DPSYS_DELETEPLAYER && sithNet_isServer )
+            // Altered: send the roster to a newly created DirectPlay player.
+            else if ((ret == DPSYS_DELETEPLAYER || (stdComm_bDirectPlay && ret == DPSYS_ADDPLAYER)) && sithNet_isServer)
             {
                 sithMulti_SyncPlayers(playerId, 1);
                 return 0;
@@ -158,8 +168,9 @@ int stdComm_DoReceive()
     int v1; // [esp+0h] [ebp-8h] BYREF
     int v2; // [esp+4h] [ebp-4h] BYREF
 
-    v1 = 2048;
     do {
+        // Altered: the previous receive may have returned a smaller length.
+        v1 = 2048;
         result = DirectPlay_Receive(&v2, (int*)sithComm_netMsgTmp.pktData, &v1);
     }
     while ( result != -1 );
@@ -186,7 +197,8 @@ int stdComm_SendToPlayer(SithMessage *msg, int sendto_id)
     for (int i = 0; i < jkPlayer_maxPlayers; i++)
     {
         SithPlayer* v5 = &jkPlayer_playerInfos[i];
-        if ( !i || ((v5->flags & 1) != 0 && v5->playerNetId != stdComm_dplayIdSelf) ) // Added: always allow sending to 0, for dedicated servers' fake player
+        // Altered: DirectPlay ID 0 broadcasts. Only GNS needs the slot-zero exception.
+        if ( (!i && !stdComm_bDirectPlay) || ((v5->flags & 1) != 0 && v5->playerNetId != stdComm_dplayIdSelf) )
         {
             DirectPlay_Send(stdComm_dplayIdSelf, v5->playerNetId, &msg->netMsg.cogMsgId, v2);
             ++stdComm_dword_8321F4;
