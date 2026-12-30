@@ -115,7 +115,7 @@ a native build looks like this.
 
 ```sh
 git clone https://github.com/CodaLilitari/OpenDPlay.git ../OpenDPlay
-git -C ../OpenDPlay checkout 3f5c8bd8d01af35384d9fb6d76056d10e7b1a2ad
+git -C ../OpenDPlay checkout 49c74fe7d2f16958e0a235d40e6a31cef29db21f
 cmake -S ../OpenDPlay -B ../odp-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build ../odp-build
 cmake --install ../odp-build --prefix "$PWD/../odp-prefix"
