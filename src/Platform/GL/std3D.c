@@ -237,8 +237,7 @@ int std3D_IsBloomRequired(void)
         return 0;
 #endif
 
-    return jkPlayer_bEnableJkgm &&
-           std3D_loadedEmissiveTexturesAmt > 0;
+    return jkPlayer_bEnableJkgm && std3D_loadedEmissiveTexturesAmt > 0;
 }
 
 void std3D_ResetAutoBloomNotification(void)
@@ -254,10 +253,7 @@ int std3D_TakeAutoBloomNotification(void)
         return 0;
     }
 
-    if (Main_bHeadless ||
-        jkPlayer_enableBloom ||
-        !std3D_IsBloomRequired() ||
-        std3D_bAutoBloomNotified)
+    if (Main_bHeadless || jkPlayer_enableBloom || !std3D_IsBloomRequired() || std3D_bAutoBloomNotified)
         return 0;
 
     std3D_bAutoBloomNotified = 1;

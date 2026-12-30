@@ -30,8 +30,7 @@ static int jkGuiDisplay_BloomClicked(
     if (jkGuiDisplay_bBloomRequired)
         return 0;
 
-    return jkGuiRend_DrawClickableAndUpdatebool(
-        element, menu, mouseX, mouseY, redraw);
+    return jkGuiRend_DrawClickableAndUpdatebool(element, menu, mouseX, mouseY, redraw);
 }
 #endif
 
@@ -497,8 +496,7 @@ static int jkGuiDisplay_ShowVisualsTab(void)
 #ifdef TARGET_CAN_JKGM
     jkGuiDisplay_bBloomRequired = std3D_IsBloomRequired();
 
-    jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].clickHandlerFunc =
-        jkGuiDisplay_BloomClicked;
+    jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].clickHandlerFunc = jkGuiDisplay_BloomClicked;
 
     if (jkGuiDisplay_bBloomRequired)
         jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].selectedTextEntry = 1;
