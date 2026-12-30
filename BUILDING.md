@@ -114,7 +114,7 @@ submodules and platform dependencies installed, a native build looks like this.
 
 ```sh
 git clone https://github.com/CodaLilitari/OpenDPlay.git ../OpenDPlay
-git -C ../OpenDPlay checkout a6d9b40cdab8c45ba2beccf1e80729d4f849a537
+git -C ../OpenDPlay checkout 7b0e862b2970f1ab798039ba0e1a12b24f8eba54
 cmake -S ../OpenDPlay -B ../odp-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build ../odp-build
 cmake --install ../odp-build --prefix "$PWD/../odp-prefix"
