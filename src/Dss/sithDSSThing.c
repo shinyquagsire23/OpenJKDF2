@@ -1306,7 +1306,8 @@ void sithDSSThing_Attachment(SithThing *pThing, int idTo, int outstream, int sen
         NETMSG_PUSHS32(v7->guid)
         if ( (pThing->attach_flags & SITH_ATTACH_THINGFACE) != 0 )
         {
-            NETMSG_PUSHS16(((intptr_t)pThing->attachedSufaceInfo - (intptr_t)v7->renderData.model3->aGeos[0].aMeshes->faces) / sizeof(sithSurfaceInfo));
+            // Altered: attachedSufaceInfo is an rdFace of the model here, sithSurfaceInfo is larger
+            NETMSG_PUSHS16(((intptr_t)pThing->attachedSufaceInfo - (intptr_t)v7->renderData.model3->aGeos[0].aMeshes->faces) / sizeof(rdFace));
         }
         else
         {
