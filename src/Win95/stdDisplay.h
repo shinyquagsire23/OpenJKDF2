@@ -93,6 +93,7 @@ void stdDisplay_RecreateTextures(void);
 
 int stdDisplay_Startup();
 int stdDisplay_VBufferFill(tVBuffer *a2, int fillColor, rdRect *a4);
+void stdDisplay_SetBlitPaletteRemap(tVBuffer* dest, const uint8_t* remap);
 int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x, int blit_y, rdRect *rect, int alpha_maybe);
 int stdDisplay_SetMasterPalette(uint8_t* pal);
 int stdDisplay_DDrawGdiSurfaceFlip();

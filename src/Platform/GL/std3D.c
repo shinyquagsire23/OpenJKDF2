@@ -223,6 +223,67 @@ static size_t GL_tmpUIVerticesAmt = 0;
 rdDDrawSurface* std3D_aLoadedSurfaces[STD3D_MAX_TEXTURES] = {0};
 GLuint std3D_aLoadedTextures[STD3D_MAX_TEXTURES] = {0};
 size_t std3D_loadedTexturesAmt = 0;
+size_t std3D_loadedEmissiveTexturesAmt = 0;
+
+static int std3D_bSceneBloom = 0;
+
+#ifdef TARGET_CAN_JKGM
+static int std3D_bAutoBloomNotified = 0;
+static int std3D_bWorldRequiresBloom = 0;
+
+int std3D_IsBloomRequired(void)
+{
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (Window_bRenderProbe)
+        return 0;
+#endif
+
+#ifdef RDRASTER_SOFTWARE_RENDERER
+    if (rdroid_bSoftwareRenderer)
+        return 0;
+#endif
+
+    return jkPlayer_bEnableJkgm && sithWorld_g_pCurrentWorld && std3D_bWorldRequiresBloom;
+}
+
+void std3D_ResetBloomRequirement(void)
+{
+    std3D_bWorldRequiresBloom = 0;
+}
+
+void std3D_ResetAutoBloomNotification(void)
+{
+    std3D_bAutoBloomNotified = 0;
+}
+
+int std3D_TakeAutoBloomNotification(void)
+{
+    if (!jkPlayer_bEnableJkgm)
+    {
+        std3D_ResetAutoBloomNotification();
+        return 0;
+    }
+
+    if (Main_bHeadless || jkPlayer_enableBloom || !std3D_IsBloomRequired() || std3D_bAutoBloomNotified)
+        return 0;
+
+    std3D_bAutoBloomNotified = 1;
+    return 1;
+}
+#endif
+
+// Keep automatic bloom separate from the saved player preference.
+static int std3D_ShouldEnableBloom(void)
+{
+    if (jkPlayer_enableBloom)
+        return 1;
+
+#ifdef TARGET_CAN_JKGM
+    return std3D_IsBloomRequired();
+#else
+    return 0;
+#endif
+}
 static rdTri GL_tmpTris[STD3D_MAX_TRIS] = {0};
 static size_t GL_tmpTrisAmt = 0;
 static rdLine GL_tmpLines[STD3D_MAX_VERTICES] = {0};
@@ -262,6 +323,19 @@ static rdCanvas* std3D_pOffscreenCanvas = NULL;
 static int32_t std3D_offscreenCanvasW = 0;
 static int32_t std3D_offscreenCanvasH = 0;
 static std3DVBufferComposite std3D_menuOffscreenComposite = {0};
+
+#ifdef TARGET_CAN_JKGM
+void std3D_MarkBloomRequired(void)
+{
+#ifdef OPENJKDF2_ENABLE_CAPTURE
+    if (Window_bRenderProbe)
+        return;
+#endif
+
+    if (jkPlayer_bEnableJkgm && sithWorld_g_pCurrentWorld && !std3D_pOffscreenCanvas)
+        std3D_bWorldRequiresBloom = 1;
+}
+#endif
 
 static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW);
 
@@ -423,7 +497,7 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
         pFb->enable_extra |= 2;
     }
 
-    if (jkPlayer_enableBloom)
+    if (std3D_bSceneBloom)
     {
         pFb->enable_extra |= 1;
         int32_t mipW = width / 2;
@@ -1276,6 +1350,9 @@ int std3D_StartScene()
 {
     if (Main_bHeadless) return 1;
 
+    // Keep bloom and lighting consistent throughout this scene.
+    std3D_bSceneBloom = std3D_ShouldEnableBloom();
+
     ++std3D_frameCount;
 
     //printf("Begin draw\n");
@@ -1336,7 +1413,7 @@ int std3D_StartScene()
         if (tex_h < 1) tex_h = 1;
 
         if (!std3D_pFb->fbo || tex_w != std3D_pFb->w || tex_h != std3D_pFb->h
-            || (!(std3D_pFb->enable_extra & 1) && jkPlayer_enableBloom))
+            || (!(std3D_pFb->enable_extra & 1) && std3D_bSceneBloom))
         {
             if (std3D_pFb->fbo)
                 std3D_deleteFramebuffer(std3D_pFb);
@@ -1354,7 +1431,7 @@ int std3D_StartScene()
         int32_t tex_h = (int32_t)((double)base_h * supersample_level);
 
         if (tex_w != std3D_pFb->w || tex_h != std3D_pFb->h 
-            || (!(std3D_pFb->enable_extra & 1) && jkPlayer_enableBloom)
+            || (!(std3D_pFb->enable_extra & 1) && std3D_bSceneBloom)
             || (!(std3D_pFb->enable_extra & 2) && jkPlayer_enableSSAO))
         {
             std3D_deleteFramebuffer(std3D_pFb);
@@ -2876,7 +2953,7 @@ static void std3D_ResolveOffscreenFb(std3DFramebuffer* pFb, int32_t logicalW)
     glDepthFunc(GL_ALWAYS);
     std3D_BeginPostQuad();
 
-    int draw_bloom = jkPlayer_enableBloom && (pFb->enable_extra & 1);
+    int draw_bloom = std3D_bSceneBloom && (pFb->enable_extra & 1);
     GLuint bloomTex = draw_bloom ? std3D_RunBloomPyramid(pFb) : 0;
 
     glEnable(GL_BLEND);
@@ -2934,7 +3011,7 @@ void std3D_DrawSceneFbo()
     }
 
     int draw_ssao = std3D_ShouldDrawSSAO(std3D_pFb);
-    int draw_bloom = jkPlayer_enableBloom && (std3D_pFb->enable_extra & 1);
+    int draw_bloom = std3D_bSceneBloom && (std3D_pFb->enable_extra & 1);
 
 #ifdef OPENJKDF2_ENABLE_CAPTURE
     if (Window_bRenderProbe) {
@@ -3037,7 +3114,7 @@ static void std3D_ApplyTexUniforms(const std3DDefaultProgram* pProg, const rdDDr
         return;
     }
 
-    float emissive_mult = (jkPlayer_enableBloom && !std3D_pOffscreenCanvas) ? 1.0f : 5.0f;
+    float emissive_mult = (std3D_bSceneBloom && !std3D_pOffscreenCanvas) ? 1.0f : 5.0f;
     glUniform3f(pProg->uniform_emissiveFactor,
         tex->emissive_factor[0] * emissive_mult,
         tex->emissive_factor[1] * emissive_mult,
@@ -3076,7 +3153,7 @@ static void std3D_UploadSceneUniforms(const std3DDefaultProgram* pProg, const fl
         (float)rdroid_curColorEffects.add.x / 255.0f,
         (float)rdroid_curColorEffects.add.y / 255.0f,
         (float)rdroid_curColorEffects.add.z / 255.0f);
-    glUniform1f(pProg->uniform_light_mult, std3D_pOffscreenCanvas ? 0.85f : (jkPlayer_enableBloom ? 0.9f : 0.85f));
+    glUniform1f(pProg->uniform_light_mult, std3D_pOffscreenCanvas ? 0.85f : (std3D_bSceneBloom ? 0.9f : 0.85f));
     glUniform3f(pProg->uniform_saberRgbColor, jkSaber_rgbRed, jkSaber_rgbGreen, jkSaber_rgbBlue);
 }
 
@@ -3324,6 +3401,7 @@ void std3D_UnloadAllTextures()
         glDeleteTextures(std3D_loadedTexturesAmt, std3D_aLoadedTextures);
     }
     std3D_loadedTexturesAmt = 0;
+    std3D_loadedEmissiveTexturesAmt = 0;
 #else
     std3D_UpdateSettings();
 #endif
@@ -3954,6 +4032,11 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
 }
 
 void std3D_UpdateFrameCount(rdDDrawSurface *pTexture) {
+#ifdef TARGET_CAN_JKGM
+    if (!std3D_bWorldRequiresBloom && pTexture->emissive_texture_id != 0)
+        std3D_MarkBloomRequired();
+#endif
+
     //pTexture->frameNum = std3D_frameCount; // lol LEC bug
     std3D_RemoveTextureFromCacheList(pTexture);
     std3D_AddTextureToCacheList(pTexture);
@@ -4300,6 +4383,9 @@ void std3D_PurgeTextureEntry(int i) {
     }
 
     if (tex->emissive_texture_id != 0) {
+        if (std3D_loadedEmissiveTexturesAmt > 0)
+            --std3D_loadedEmissiveTexturesAmt;
+
         glDeleteTextures(1, &tex->emissive_texture_id);
         tex->emissive_texture_id = 0;
     }
@@ -4387,10 +4473,12 @@ void std3D_PurgeEntireTextureCache()
 
     if (Main_bHeadless) {
         std3D_loadedTexturesAmt = 0;
+        std3D_loadedEmissiveTexturesAmt = 0;
         return;
     }
 
     if (!std3D_loadedTexturesAmt) {
+        std3D_loadedEmissiveTexturesAmt = 0;
         jk_printf("Skipping texture cache purge, nothing loaded.\n");
         return;
     }
@@ -4401,6 +4489,7 @@ void std3D_PurgeEntireTextureCache()
         std3D_PurgeTextureEntry(i);
     }
     std3D_loadedTexturesAmt = 0;
+    std3D_loadedEmissiveTexturesAmt = 0;
 }
 
 void std3D_InitializeViewport(rdRect *viewRect)

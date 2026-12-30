@@ -298,6 +298,15 @@ static void stdDisplay_SyncSdlSurfacePalette(SDL_Surface* surface, const rdColor
 #endif
 
 // Shared word-safe (`HEAP_WORD_ADDRESSABLE`-compliant) VBuffer blit across SDL and retro targets
+static tVBuffer* stdDisplay_blitRemapDest = NULL;
+static const uint8_t* stdDisplay_blitPaletteRemap = NULL;
+
+void stdDisplay_SetBlitPaletteRemap(tVBuffer* dest, const uint8_t* remap)
+{
+    stdDisplay_blitRemapDest = dest;
+    stdDisplay_blitPaletteRemap = remap;
+}
+
 int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x, int blit_y, rdRect *rect, int alpha_maybe)
 {
     if (!vbuf)
@@ -471,6 +480,8 @@ int stdDisplay_VBufferCopy(tVBuffer *vbuf, tVBuffer *vbuf2, unsigned int blit_x,
                     continue;
                 int dstX = i + dstRect.x;
                 // Word-safe store (vbuffers may be word-addressable-only on retro targets)
+                if (vbuf == stdDisplay_blitRemapDest && stdDisplay_blitPaletteRemap)
+                    pixel = stdDisplay_blitPaletteRemap[pixel];
                 stdPlatform_WriteByte16(&pDstRow[dstX], pixel);
             }
         }
