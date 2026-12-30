@@ -58,6 +58,10 @@ int jkGuiRend_IsMenuActive(void)
 }
 static int32_t jkGuiRend_fillColor = 0;
 
+#ifdef SDL2_RENDER
+static uint8_t jkGuiRend_checkboxBrightness = 255;
+#endif
+
 // Added: Layered PNG menu background & retained HD PNG font glyph state
 int jkGuiRend_PngIsMenuBuffer(tVBuffer* vbuf)
 {
@@ -80,6 +84,7 @@ typedef struct jkGuiPngFontGlyph
     int dstW;
     int dstH;
     int active;
+    uint8_t brightness;
 } jkGuiPngFontGlyph;
 
 static stdBitmap* jkGuiRend_pPngBgBitmap = NULL;
@@ -340,6 +345,11 @@ int jkGuiRend_RecordMenuFontGlyph(tVBuffer* dest, stdBitmap* fontBitmap, int des
     slot->dstW = srcRect->width;
     slot->dstH = srcRect->height;
     slot->active = 1;
+#ifdef SDL2_RENDER
+    slot->brightness = jkGuiRend_checkboxBrightness;
+#else
+    slot->brightness = 255;
+#endif
     ++jkGuiRend_numActivePngFontGlyphs;
     return 1;
 }
@@ -430,7 +440,7 @@ void jkGuiRend_EmitPngFontGlyphs(int presentW, int presentH, jkGuiRend_QuadEmitF
         flex_t x1 = x0 + (flex_t)g->dstW * scaleX;
         flex_t y1 = y0 + (flex_t)g->dstH * scaleY;
 
-        emitQuad(texId, x0, y0, x1, y1, u0, v0, u1, v1, 255, 255, 255, 255, userData);
+        emitQuad(texId, x0, y0, x1, y1, u0, v0, u1, v1, g->brightness, g->brightness, g->brightness, 255, userData);
     }
 }
 #endif // STD3D_SUPPORTS_HD_ASSETS
@@ -2137,6 +2147,47 @@ void jkGuiRend_ListBoxDraw(jkGuiElement *element_, jkGuiMenu *menu, tVBuffer *vb
     }
 }
 
+#ifdef SDL2_RENDER
+static const uint8_t* jkGuiRend_GetDisabledPalette(void)
+{
+    static rdColor24 cachedPalette[256];
+    static uint8_t remap[256];
+    static int cacheValid = 0;
+    const rdColor24* palette = stdDisplay_masterPalette;
+
+    if (cacheValid && !memcmp(cachedPalette, palette, sizeof(cachedPalette)))
+        return remap;
+
+    memcpy(cachedPalette, palette, sizeof(cachedPalette));
+
+    remap[0] = 0;
+    for (int i = 1; i < 256; i++)
+    {
+        int gray = (palette[i].r * 30 + palette[i].g * 59 + palette[i].b * 11) / 100;
+        gray = gray * 3 / 5;
+
+        int bestIndex = 1;
+        int bestDistance = 3 * 256 * 256;
+        for (int j = 1; j < 256; j++)
+        {
+            int r = palette[j].r - gray;
+            int g = palette[j].g - gray;
+            int b = palette[j].b - gray;
+            int distance = r * r + g * g + b * b;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestIndex = j;
+            }
+        }
+        remap[i] = (uint8_t)bestIndex;
+    }
+
+    cacheValid = 1;
+    return remap;
+}
+#endif
+
 void jkGuiRend_CheckBoxDraw(jkGuiElement *element, jkGuiMenu *menu, tVBuffer *vbuf, BOOL redraw)
 {
     stdBitmap *checkboxBitmap; // ebp
@@ -2155,6 +2206,14 @@ void jkGuiRend_CheckBoxDraw(jkGuiElement *element, jkGuiMenu *menu, tVBuffer *vb
     if (redraw) {
         jkGuiRend_CopyVBuffer(menu, &element->rect);
     }
+#ifdef SDL2_RENDER
+    if (element->enableHover)
+    {
+        stdDisplay_SetBlitPaletteRemap(vbuf, jkGuiRend_GetDisabledPalette());
+        jkGuiRend_checkboxBrightness = 153;
+    }
+#endif
+
     checkboxBitmap = menu->ui_structs[menu->checkboxBitmapIdx];
 
     // Added
@@ -2179,8 +2238,15 @@ void jkGuiRend_CheckBoxDraw(jkGuiElement *element, jkGuiMenu *menu, tVBuffer *vb
         drawRect.width = v10 - v15;
         v17 = element->textType;
         drawRect.x = v15 + v9;
-        stdFont_Draw3(vbuf, menu->fonts[v17 + (v14 == element)], element->rect.y, &drawRect, 2, element->wstr, 1);
+        stdFont_Draw3(vbuf, menu->fonts[v17 + (v14 == element && !element->enableHover)], element->rect.y, &drawRect, 2, element->wstr, 1);
     }
+#ifdef SDL2_RENDER
+    if (element->enableHover)
+    {
+        stdDisplay_SetBlitPaletteRemap(NULL, NULL);
+        jkGuiRend_checkboxBrightness = 255;
+    }
+#endif
 }
 
 int jkGuiRend_DrawClickableAndUpdatebool(jkGuiElement *element, jkGuiMenu *menu, int32_t a, int32_t b, BOOL c)

@@ -495,6 +495,7 @@ static int jkGuiDisplay_ShowVisualsTab(void)
 
 #ifdef TARGET_CAN_JKGM
     jkGuiDisplay_bBloomRequired = std3D_IsBloomRequired();
+    jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].enableHover = jkGuiDisplay_bBloomRequired;
 
     jkGuiDisplay_aElementsVisuals[VIS_ELEM_BLOOM].clickHandlerFunc = jkGuiDisplay_BloomClicked;
 
