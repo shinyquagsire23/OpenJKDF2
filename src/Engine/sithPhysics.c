@@ -3,6 +3,7 @@
 #include "General/stdMath.h"
 #include "Primitives/rdMath.h"
 #include "Engine/sithCollision.h"
+#include "Gameplay/sithPlayer.h"
 #include "World/sithSurface.h"
 #include "World/sithThing.h"
 #include "World/sithSector.h"
@@ -947,6 +948,17 @@ void sithPhysics_UpdateAttachedThingPhysics(SithThing *pThing, flex_t secDeltaTi
             {
                 a2a = pThing->physicsParams.surfDrag * possibly_undef_2;
                 v144 = pThing->physicsParams.staticDrag * possibly_undef_2;
+                // Added: DSS_THINGPOS supplies velocity but no player input. With
+                // no local acceleration, static drag would stop a remote player
+                // between packets, restarting the crouch animation. Keep surface
+                // damping so that stale motion still decays.
+                if (sithNet_isMulti && pThing->type == SITH_THING_PLAYER
+                    && sithPlayer_g_pLocalPlayerThing && pThing != sithPlayer_g_pLocalPlayerThing
+                    && !(pThing->flags & (SITH_TF_DEAD | SITH_TF_DISABLED | SITH_TF_DESTROYED))
+                    && sithPlayer_GetThingPlayerNum(pThing) >= 0)
+                {
+                    v144 = 0.0;
+                }
             }
             else
             {
