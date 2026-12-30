@@ -109,12 +109,13 @@ Download and install the latest CMake from [here](https://cmake.org/download/), 
 
 Valve GNS stays first in the menu. The default build has no OpenDPlay dependency.
 To add **DirectPlay TCP/IP (retail JK)**, install [OpenDPlay](https://github.com/CodaLilitari/OpenDPlay)
-for the same target and architecture. From the OpenJKDF2 checkout with its
-submodules and platform dependencies installed, a native build looks like this.
+0.1.1 or later in the 0.1 series for the same target and architecture. From
+the OpenJKDF2 checkout with its submodules and platform dependencies installed,
+a native build looks like this.
 
 ```sh
 git clone https://github.com/CodaLilitari/OpenDPlay.git ../OpenDPlay
-git -C ../OpenDPlay checkout 24ae9fd39ca0c2466001c3d56d13adb69030f71f
+git -C ../OpenDPlay checkout 3f5c8bd8d01af35384d9fb6d76056d10e7b1a2ad
 cmake -S ../OpenDPlay -B ../odp-build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
 cmake --build ../odp-build
 cmake --install ../odp-build --prefix "$PWD/../odp-prefix"
@@ -132,6 +133,7 @@ trusted LAN. Peers need direct connectivity, including UDP 47624 for discovery.
 Older DirectX providers can choose dynamic ports. Use a throwaway password
 because DirectPlay sends it in clear text. GNS and DirectPlay are separate
 sessions. This option covers JK, excluding co-op and Mysteries of the Sith.
+After a disconnect, a full retail host may keep the slot until it times out.
 
 OpenDPlay uses Apache 2.0 with an [AI attribution addendum](https://github.com/CodaLilitari/OpenDPlay/blob/main/LICENSE-ADDENDUM.md).
 If distributing an enabled build, include its `LICENSE`, `LICENSE-ADDENDUM.md`

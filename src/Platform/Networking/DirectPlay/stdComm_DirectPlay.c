@@ -253,6 +253,14 @@ static size_t stdComm_DP_Convert(uint8_t* dst, size_t capacity, const uint8_t* s
             if (size - in < (toRetail ? 30 : 29) || capacity - out < (toRetail ? 29 : 30))
                 return 0;
             memcpy(dst + out, src + in, 20);
+            // Added: after a crash, a retail host can still score our old
+            // DPID. Mark that slot inactive as retail does on timeout.
+            if (!toRetail && odp_is_previous_player(stdComm_DP_ctx, stdComm_DP_Read32(src + in)))
+            {
+                flags &= ~1u;
+                memcpy(dst + out - 4, &flags, 4);
+                memset(dst + out, 0, 4);
+            }
             in += 20;
             out += 20;
             if (toRetail)
