@@ -270,14 +270,12 @@ int sithMulti_GetSpawnIdx(SithThing *pPlayerThing)
     uint32_t v2; // ebp
     uint32_t v3; // ecx
     int *v4; // eax
-    int v5; // edx
     uint32_t v7; // ebx
     int v8; // edi
     SithCollision *i; // esi
     SithThing *v10; // eax
     uint32_t v11; // [esp+10h] [ebp-90h]
-    int v12[32]; // [esp+20h] [ebp-80h] BYREF
-    int realMaxSpawns = jkPlayer_maxPlayers;
+    int v12[JKPLAYER_NUM_INFOS]; // [esp+20h] [ebp-80h] BYREF
 
     // Added: Spawn at start in co-op.
     if (sithNet_MultiModeFlags & MULTIMODEFLAG_COOP) {
@@ -290,15 +288,13 @@ int sithMulti_GetSpawnIdx(SithThing *pPlayerThing)
     v2 = 0;
     v11 = 0;
     v4 = v12;
-    v5 = pPlayerThing->actorParams.pPlayer->respawnMask;
-    for (v3 = 0; v3 < jkPlayer_maxPlayers; v3++)
-    {
-        // Added: HACK for weird maps w/ <32 spawn points
-        if (!jkPlayer_playerInfos[v3].pInSector && v3 < realMaxSpawns) {
-            realMaxSpawns = v3;
-        }
 
-        if ( ((1 << v3) & v5) == 0 )
+    // Altered: Older hosts can send the room limit instead of the level's
+    // start count. PlacePlayers clears pInSector on unused starts.
+    const uint32_t respawnMask = pPlayerThing->actorParams.pPlayer->respawnMask;
+    for (v3 = 0; v3 < JKPLAYER_NUM_INFOS; v3++)
+    {
+        if (jkPlayer_playerInfos[v3].pInSector && !(respawnMask & (1u << v3)))
         {
             *v4 = v3;
             ++v2;
@@ -315,7 +311,6 @@ int sithMulti_GetSpawnIdx(SithThing *pPlayerThing)
     while ( 1 )
     {
         v8 = v12[v7];
-        v8 = v8 % realMaxSpawns; // Added: HACK for weird maps w/ <32 spawn points
         sithCollision_SearchForCollisions(
             jkPlayer_playerInfos[v8].pInSector,
             0,
@@ -1122,13 +1117,20 @@ int sithMulti_ProcessJoinRequest(SithMessage *pMsg)
                 return 1;
             }
         }
-        for (v5 = 0; v5 < jkPlayer_maxPlayers; v5++)
+        // Altered: Keep all walkplayers available for respawn masks, but only
+        // admit players up to the session limit set in sithMulti_CreatePlayer.
+        uint32_t slotLimit = jkPlayer_maxPlayers;
+        if (slotLimit > JKPLAYER_NUM_INFOS)
+            slotLimit = JKPLAYER_NUM_INFOS;
+        if (idx_13b4_related > 0 && (uint32_t)idx_13b4_related < slotLimit)
+            slotLimit = (uint32_t)idx_13b4_related;
+        for (v5 = 0; v5 < slotLimit; v5++)
         {
             v6 = &jkPlayer_playerInfos[v5];
             if ( (v6->flags & 2) != 0 && !v6->playerNetId )
                 break;
         }
-        if ( v5 == jkPlayer_maxPlayers )
+        if ( v5 == slotLimit )
         {
             sithMulti_verbosePrintf("Too many players\n");
             NETMSG_START;
