@@ -289,8 +289,8 @@ int sithMulti_GetSpawnIdx(SithThing *pPlayerThing)
     v11 = 0;
     v4 = v12;
 
-    // Altered: A join can lower jkPlayer_maxPlayers to the room limit, hiding
-    // CTF lobby starts 16-31. sithPlayer_PlacePlayers clears pInSector on unused starts.
+    // Altered: Older hosts can send the room limit instead of the level's
+    // start count. PlacePlayers clears pInSector on unused starts.
     const uint32_t respawnMask = pPlayerThing->actorParams.pPlayer->respawnMask;
     for (v3 = 0; v3 < JKPLAYER_NUM_INFOS; v3++)
     {
@@ -1117,13 +1117,20 @@ int sithMulti_ProcessJoinRequest(SithMessage *pMsg)
                 return 1;
             }
         }
-        for (v5 = 0; v5 < jkPlayer_maxPlayers; v5++)
+        // Altered: Keep all walkplayers available for respawn masks, but only
+        // admit players up to the session limit set in sithMulti_CreatePlayer.
+        uint32_t slotLimit = jkPlayer_maxPlayers;
+        if (slotLimit > JKPLAYER_NUM_INFOS)
+            slotLimit = JKPLAYER_NUM_INFOS;
+        if (idx_13b4_related > 0 && (uint32_t)idx_13b4_related < slotLimit)
+            slotLimit = (uint32_t)idx_13b4_related;
+        for (v5 = 0; v5 < slotLimit; v5++)
         {
             v6 = &jkPlayer_playerInfos[v5];
             if ( (v6->flags & 2) != 0 && !v6->playerNetId )
                 break;
         }
-        if ( v5 == jkPlayer_maxPlayers )
+        if ( v5 == slotLimit )
         {
             sithMulti_verbosePrintf("Too many players\n");
             NETMSG_START;

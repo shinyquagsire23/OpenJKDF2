@@ -634,11 +634,11 @@ private:
 
                 GNSInfoPacket infoPkt = {0};
                 infoPkt.id = nextId;
+                // Altered: The room limit belongs in the welcome packet.
+                // Replacing jkPlayer_maxPlayers here also truncates the map's
+                // starts for GetMaxPlayers and every peer receiving SyncPlayers.
                 infoPkt.entry = sithDplayGNS_storedEntry;
                 infoPkt.entry.numPlayers = RealConnectedPlayers();
-                infoPkt.entry.maxPlayers = sithDplayGNS_storedEntry.maxPlayers;
-
-                jkPlayer_maxPlayers = sithDplayGNS_storedEntry.maxPlayers; // Hack?
 
                 memcpy(sendBuffer2, &infoPkt, sizeof(infoPkt));
                 SendBytesToClient( pInfo->m_hConn, sendBuffer2, sizeof(infoPkt)); 
@@ -697,20 +697,22 @@ private:
 
     int RealConnectedPlayers()
     {
+        // Altered: Count only slots available to players in this session.
+        uint32_t limit = jkPlayer_maxPlayers;
+        const int roomLimit = sithDplayGNS_storedEntry.maxPlayers;
+        if (limit > JKPLAYER_NUM_INFOS)
+            limit = JKPLAYER_NUM_INFOS;
+        if (roomLimit > 0 && (uint32_t)roomLimit < limit)
+            limit = (uint32_t)roomLimit;
+
         int amt = 0;
-        //availableIds = 3;
-        for (int i = 0; i < jkPlayer_maxPlayers; i++)
+        for (uint32_t i = 0; i < limit; i++)
         {
-            if (!i && jkGuiNetHost_bIsDedicated) continue;
-
-
-            if ( (jkPlayer_playerInfos[i].flags & 2) != 0 && !jkPlayer_playerInfos[i].playerNetId ){
-                
-            }
-            else {
-                //availableIds |= (1ULL << (jkPlayer_playerInfos[i].playerNetId-1));
-                amt++;
-            }
+            if (!i && jkGuiNetHost_bIsDedicated)
+                continue;
+            if ((jkPlayer_playerInfos[i].flags & 2) && !jkPlayer_playerInfos[i].playerNetId)
+                continue;
+            amt++;
         }
         return amt;
     }
@@ -1239,6 +1241,9 @@ int DirectPlay_SendLobbyMessage(void* pPkt, uint32_t pktLen)
 void DirectPlay_SetSessionDesc(const char* a1, DWORD maxPlayers)
 {
     _strncpy(sithDplayGNS_storedEntry.mapJklFname, jkMain_aLevelJklFname, 0x20);
+    // Added: jkMain supplies the smaller of the room limit and the number of starts.
+    if (maxPlayers > 0 && maxPlayers <= JKPLAYER_NUM_INFOS)
+        sithDplayGNS_storedEntry.maxPlayers = maxPlayers;
 }
 
 BOOL DirectPlay_SetSessionFlagidk(int a1)
